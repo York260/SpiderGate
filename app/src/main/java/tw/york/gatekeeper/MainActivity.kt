@@ -88,8 +88,8 @@ class MainActivity : Activity() {
             toast("已儲存")
         }
 
-        section(col, "每日上限（${Rules.DAILY_LIMIT_MINUTES} 分鐘）")
-        button(col, "超過上限：申請解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘") {
+        section(col, "全天全面鎖定（例外時間 ${Rules.DAILY_LIMIT_MINUTES} 分鐘）")
+        button(col, "例外時間用完：申請解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘") {
             startActivity(
                 Intent(this, GateActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -156,7 +156,7 @@ class MainActivity : Activity() {
             appendLine("裝置管理員：${if (adminOn()) "已啟用" else "未啟用"}")
             appendLine("API 金鑰：${if (store.apiKey.isNotBlank()) "已設定" else "未設定"}")
             appendLine("計步器：${if (stepsOk()) "已允許" else "未允許"}")
-            appendLine("今天手機使用：${store.usedMinutesToday()} / ${Rules.DAILY_LIMIT_MINUTES} 分鐘")
+            appendLine("今天例外時間：${store.usedMinutesToday()} / ${Rules.DAILY_LIMIT_MINUTES} 分鐘")
             if (store.limitUnlocked()) appendLine("全面鎖定解除中，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘")
             appendLine("今天放行：${store.unlocksToday()} / ${Rules.MAX_UNLOCKS_PER_DAY} 次")
             appendLine("今天運動獎勵：${store.exerciseGrantsToday()} / ${Rules.MAX_EXERCISE_GRANTS_PER_DAY} 次")

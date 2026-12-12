@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 
-/** 桌面小工具：今天用了幾分鐘、還剩多少。 */
+/** 桌面小工具：今天的例外時間用了幾分鐘、還剩多少。 */
 class UsageWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -26,7 +26,7 @@ class UsageWidget : AppWidgetProvider() {
             val limit = Rules.DAILY_LIMIT_MINUTES
             val status = when {
                 store.limitUnlocked() -> "解鎖中，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘"
-                used >= limit -> "已達上限：只剩 LINE、Claude、Spotify"
+                used >= limit -> "例外時間用完：只剩白名單 App"
                 else -> "還剩 ${limit - used} 分鐘"
             }
 

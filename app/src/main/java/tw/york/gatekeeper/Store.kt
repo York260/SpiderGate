@@ -22,19 +22,38 @@ object Rules {
     // 搭返校專車：聽小說 1 小時，一天一次
     const val COMMUTE_MINUTES = 60
 
-    // 每日手機使用上限：超過後只剩白名單能用
-    const val DAILY_LIMIT_MINUTES = 60
+    // 全天全面鎖定：白名單以外的 App，每天共有 30 分鐘「例外時間」，用多少扣多少
+    const val DAILY_LIMIT_MINUTES = 30
     const val LIMIT_UNLOCK_MINUTES = 10
     const val MAX_LIMIT_UNLOCKS_PER_DAY = 3
 }
 
 object Defaults {
-    /** 超過每日上限後，還能用的 App（寫死，不能自己加）。 */
+    /** 全面鎖定時還能用的 App（寫死，不能自己加）。 */
     val ALWAYS_ALLOWED = setOf(
-        "jp.naver.line.android",   // LINE
-        "com.anthropic.claude",    // Claude
-        "com.spotify.music"        // Spotify
+        "jp.naver.line.android",            // LINE
+        "com.anthropic.claude",             // Claude
+        "com.spotify.music",                // Spotify
+        "com.google.android.apps.maps",     // Google 地圖
+        "com.sec.android.app.camera",       // 三星相機
+        "com.samsung.android.messaging",    // 三星訊息
+        "com.google.android.apps.messaging",// Google 訊息
+        "com.intsig.camscanner",            // 掃描全能王
+        "com.nike.plusgps",                 // Nike Run Club
+        "com.sec.android.app.popupcalculator", // 三星計算機
+        "com.google.android.calculator",
+        "com.xiaomi.smarthome"              // 米家
     )
+
+    /** 套件名稱不確定的，用 App 名稱比對（名稱含有這些字就放行）。 */
+    val ALWAYS_ALLOWED_LABELS = listOf(
+        "相機", "camera", "地圖", "maps", "youbike", "fitfit",
+        "電話", "phone", "訊息", "簡訊", "messages", "郵局",
+        "米家", "mi home", "xiaomi home", "free life", "時鐘", "clock",
+        "nike", "計算機", "calculator", "asr", "t-ex", "高鐵",
+        "全能王", "camscanner", "媒體瀏覽器"
+    )
+
 
     // ---- 許可制：說得出正當理由＋預估時間，就開指定的那一個 ----
     val PERMIT_APPS = setOf(
@@ -45,7 +64,8 @@ object Defaults {
         "com.instagram.android",
         "com.facebook.katana",
         "tv.danmaku.bili",               // Bilibili
-        "com.bilibili.app.in"            // Bilibili 國際版
+        "com.bilibili.app.in",           // Bilibili 國際版
+        "com.instagram.lite"             // IG Lite
     )
     val PERMIT_SITES = setOf(
         "youtube.com", "youtu.be", "tiktok.com", "douyin.com",
@@ -92,7 +112,7 @@ class Store(context: Context) {
     fun addBanKeyword(v: String) = addTo("banKeywords", Defaults.BAN_KEYWORDS, v)
 
     private fun getSet(key: String, def: Set<String>): Set<String> =
-        HashSet(p.getStringSet(key, def) ?: def)
+        HashSet(def).apply { addAll(p.getStringSet(key, emptySet()) ?: emptySet()) }
 
     private fun addTo(key: String, def: Set<String>, v: String): Boolean {
         val s = v.trim().lowercase()

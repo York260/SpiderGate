@@ -95,8 +95,12 @@ class GatekeeperService : AccessibilityService() {
         lastTickAt = now
         val pm = getSystemService(PowerManager::class.java)
         val km = getSystemService(KeyguardManager::class.java)
+        // 只有在用「要扣例外時間」的 App 時才扣：白名單、已說服放行的、解鎖中都不扣
         if (pm != null && km != null && pm.isInteractive && !km.isKeyguardLocked && delta in 1..20_000) {
-            store.addUsage(delta)
+            val fg = rootInActiveWindow?.packageName?.toString()
+            if (fg != null && !isAlwaysAllowed(fg) && !store.isAllowed(fg) && !store.limitUnlocked()) {
+                store.addUsage(delta)
+            }
         }
         val minute = store.usedMinutesToday()
         if (minute != lastWidgetMinute) {
@@ -105,7 +109,7 @@ class GatekeeperService : AccessibilityService() {
         }
     }
 
-    /** 超過上限後也一定要能用的：白名單、桌面、鍵盤、系統畫面、電話、鬧鐘。 */
+    /** 全面鎖定時也一定要能用的：白名單、桌面、鍵盤、系統畫面、電話、鬧鐘。 */
     private fun isAlwaysAllowed(pkg: String): Boolean {
         if (pkg == packageName || pkg in Defaults.ALWAYS_ALLOWED) return true
         val now = System.currentTimeMillis()
@@ -128,19 +132,29 @@ class GatekeeperService : AccessibilityService() {
         try {
             getSystemService(TelecomManager::class.java)?.defaultDialerPackage?.let { set.add(it) }
         } catch (e: Exception) { }
+        // 用 App 名稱比對白名單；黑名單上的 App 不管名稱是什麼都不算
+        val blocked = store.banApps() + store.permitApps()
+        try {
+            for (app in packageManager.getInstalledApplications(0)) {
+                if (app.packageName.lowercase() in blocked) continue
+                val label = packageManager.getApplicationLabel(app).toString().lowercase()
+                if (Defaults.ALWAYS_ALLOWED_LABELS.any { label.contains(it) }) set.add(app.packageName)
+            }
+        } catch (e: Exception) { }
+        set.removeAll { it.lowercase() in blocked }
         return set
     }
 
-    /** 回傳 true 表示已經因為超過上限被踢出去。 */
+    /** 回傳 true 表示已經因為例外時間用完被踢出去。 */
     private fun enforceDailyLimit(eventPkg: String): Boolean {
         if (!store.overLimit() || store.limitUnlocked()) return false
         val fg = rootInActiveWindow?.packageName?.toString() ?: eventPkg
-        if (isAlwaysAllowed(fg)) return false
+        if (isAlwaysAllowed(fg) || store.isAllowed(fg)) return false
         performGlobalAction(GLOBAL_ACTION_HOME)
         val now = System.currentTimeMillis()
         if (now - lastLimitToast > 30_000) {
             lastLimitToast = now
-            Toast.makeText(this, "今天 ${Rules.DAILY_LIMIT_MINUTES} 分鐘用完了，只剩 LINE、Claude、Spotify", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "今天 ${Rules.DAILY_LIMIT_MINUTES} 分鐘例外時間用完了，只剩白名單 App", Toast.LENGTH_SHORT).show()
         }
         return true
     }

@@ -11,7 +11,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="今日手機使用"
+        android:text="今日例外時間"
         android:textColor="#555555"
         android:textSize="13sp" />
 
@@ -19,7 +19,7 @@
         android:id="@+id/widget_used"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="0 / 60 分鐘"
+        android:text="0 / 30 分鐘"
         android:textColor="#2B2B2B"
         android:textSize="22sp"
         android:textStyle="bold" />
@@ -29,14 +29,14 @@
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:max="60"
+        android:max="30"
         android:progress="0" />
 
     <TextView
         android:id="@+id/widget_status"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="還剩 60 分鐘"
+        android:text="還剩 30 分鐘"
         android:textColor="#555555"
         android:textSize="12sp" />
 </LinearLayout>
