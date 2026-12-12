@@ -400,14 +400,14 @@ $stepInfo
     private fun limitPrompt(): String = """
 $persona
 
-情境：他的手機全天全面鎖定，只有白名單 App 能用（LINE、Claude、Spotify、相機、地圖、YouBike、電話、簡訊、時鐘、計算機、行動郵局、高鐵購票、掃描、運動 App 等）。每天另有 ${Rules.DAILY_LIMIT_MINUTES} 分鐘例外時間，他今天已經用完了（這些規則都是他自己訂的）。他想解除全面鎖定 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘。
+情境：他的手機全天全面鎖定，只有白名單 App 能用（LINE、Claude、Spotify、相機、地圖、YouBike、電話、簡訊、時鐘、計算機、行動郵局、高鐵購票、掃描、運動 App 等）。白名單每天只能用 ${Rules.WHITELIST_DAILY_MINUTES} 分鐘，之後跟其他 App 一樣改扣每天 ${Rules.DAILY_LIMIT_MINUTES} 分鐘的例外時間；他今天兩種時間都用完了，現在連白名單也鎖住，只剩電話、鬧鐘這類必要功能（這些規則都是他自己訂的）。他想解除全面鎖定 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘。
 現在時間：${now()}
 今天已解鎖：${store.limitUnlocksToday()} / ${Rules.MAX_LIMIT_UNLOCKS_PER_DAY} 次
 目前是第 $rounds 輪（最多 ${Rules.MAX_ROUNDS} 輪）
 
 判斷方式：
 1. 放行：具體、必要、不能等到明天的事，例如查讀書或勤務要用的資料、交通或繳費、學校或單位交辦的事。
-2. 不放行：滑手機、看影片、放鬆、「無聊」「一下就好」，或是用白名單 App 就能解決的事。
+2. 不放行：滑手機、看影片、放鬆、「無聊」「一下就好」、只是想繼續聊天。
 3. 解鎖只是解除全面鎖定，小說和劇照樣禁止，不要因為他提到小說或劇而放行。
 
 不准拖延（最重要）：

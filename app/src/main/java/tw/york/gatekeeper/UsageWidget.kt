@@ -22,17 +22,20 @@ class UsageWidget : AppWidgetProvider() {
             if (ids.isEmpty()) return
 
             val store = Store(context)
-            val used = store.usedMinutesToday()
-            val limit = Rules.DAILY_LIMIT_MINUTES
+            val wl = store.whitelistMinutesToday()
+            val wlMax = Rules.WHITELIST_DAILY_MINUTES
+            val ex = store.usedMinutesToday()
+            val exMax = Rules.DAILY_LIMIT_MINUTES
             val status = when {
                 store.limitUnlocked() -> "解鎖中，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘"
-                used >= limit -> "例外時間用完：只剩白名單 App"
-                else -> "還剩 ${limit - used} 分鐘"
+                ex >= exMax -> "全部用完：要說服守門員才能用"
+                wl >= wlMax -> "白名單用完，正在扣例外時間"
+                else -> "白名單還剩 ${wlMax - wl} 分・例外還剩 ${exMax - ex} 分"
             }
 
             val v = RemoteViews(context.packageName, R.layout.widget_usage)
-            v.setTextViewText(R.id.widget_used, "$used / $limit 分鐘")
-            v.setProgressBar(R.id.widget_bar, limit, used.coerceAtMost(limit), false)
+            v.setTextViewText(R.id.widget_used, "白名單 $wl/$wlMax　例外 $ex/$exMax")
+            v.setProgressBar(R.id.widget_bar, wlMax + exMax, (wl.coerceAtMost(wlMax) + ex.coerceAtMost(exMax)), false)
             v.setTextViewText(R.id.widget_status, status)
             val pi = PendingIntent.getActivity(
                 context, 0, Intent(context, MainActivity::class.java),

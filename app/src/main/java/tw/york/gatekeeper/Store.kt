@@ -24,6 +24,8 @@ object Rules {
 
     // 全天全面鎖定：白名單以外的 App，每天共有 30 分鐘「例外時間」，用多少扣多少
     const val DAILY_LIMIT_MINUTES = 30
+    // 白名單 App 每天 60 分鐘，用完改扣例外時間
+    const val WHITELIST_DAILY_MINUTES = 60
     const val LIMIT_UNLOCK_MINUTES = 10
     const val MAX_LIMIT_UNLOCKS_PER_DAY = 3
 }
@@ -42,7 +44,8 @@ object Defaults {
         "com.nike.plusgps",                 // Nike Run Club
         "com.sec.android.app.popupcalculator", // 三星計算機
         "com.google.android.calculator",
-        "com.xiaomi.smarthome"              // 米家
+        "com.xiaomi.smarthome",             // 米家
+        "com.facebook.orca"                 // Messenger
     )
 
     /** 套件名稱不確定的，用 App 名稱比對（名稱含有這些字就放行）。 */
@@ -51,7 +54,7 @@ object Defaults {
         "電話", "phone", "訊息", "簡訊", "messages", "郵局",
         "米家", "mi home", "xiaomi home", "free life", "時鐘", "clock",
         "nike", "計算機", "calculator", "asr", "t-ex", "高鐵",
-        "全能王", "camscanner", "媒體瀏覽器"
+        "全能王", "camscanner", "媒體瀏覽器", "message"
     )
 
 
@@ -240,6 +243,17 @@ class Store(context: Context) {
         val base = usedMsToday()
         p.edit().putString("usedDay", today()).putLong("usedMs", base + ms).apply()
     }
+
+    fun whitelistMsToday(): Long =
+        if (p.getString("wlDay", "") == today()) p.getLong("wlMs", 0L) else 0L
+
+    fun addWhitelistUsage(ms: Long) {
+        val base = whitelistMsToday()
+        p.edit().putString("wlDay", today()).putLong("wlMs", base + ms).apply()
+    }
+
+    fun whitelistMinutesToday(): Int = (whitelistMsToday() / 60_000).toInt()
+    fun whitelistOver() = whitelistMinutesToday() >= Rules.WHITELIST_DAILY_MINUTES
 
     fun usedMinutesToday(): Int = (usedMsToday() / 60_000).toInt()
     fun overLimit() = usedMinutesToday() >= Rules.DAILY_LIMIT_MINUTES

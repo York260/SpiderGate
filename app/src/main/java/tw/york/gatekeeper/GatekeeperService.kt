@@ -33,6 +33,7 @@ class GatekeeperService : AccessibilityService() {
     private var lastWidgetMinute = -1
     private var lastLimitToast = 0L
     private var essentials: Set<String> = emptySet()
+    private var whitelist: Set<String> = emptySet()
     private var essentialsAt = 0L
 
     private val tick = object : Runnable {
@@ -95,30 +96,45 @@ class GatekeeperService : AccessibilityService() {
         lastTickAt = now
         val pm = getSystemService(PowerManager::class.java)
         val km = getSystemService(KeyguardManager::class.java)
-        // 只有在用「要扣例外時間」的 App 時才扣：白名單、已說服放行的、解鎖中都不扣
         if (pm != null && km != null && pm.isInteractive && !km.isKeyguardLocked && delta in 1..20_000) {
             val fg = rootInActiveWindow?.packageName?.toString()
-            if (fg != null && !isAlwaysAllowed(fg) && !store.isAllowed(fg) && !store.limitUnlocked()) {
-                store.addUsage(delta)
+            if (fg != null && !isEssential(fg) && !store.isAllowed(fg) && !store.limitUnlocked()) {
+                // 白名單先扣自己的 60 分鐘，用完再扣例外時間；其他 App 直接扣例外時間
+                if (isWhitelisted(fg) && !store.whitelistOver()) store.addWhitelistUsage(delta)
+                else store.addUsage(delta)
             }
         }
-        val minute = store.usedMinutesToday()
-        if (minute != lastWidgetMinute) {
-            lastWidgetMinute = minute
+        val key = store.whitelistMinutesToday() * 1000 + store.usedMinutesToday()
+        if (key != lastWidgetMinute) {
+            lastWidgetMinute = key
             UsageWidget.render(this)
         }
     }
 
-    /** 全面鎖定時也一定要能用的：白名單、桌面、鍵盤、系統畫面、電話、鬧鐘。 */
-    private fun isAlwaysAllowed(pkg: String): Boolean {
-        if (pkg == packageName || pkg in Defaults.ALWAYS_ALLOWED) return true
+    private fun refreshLists() {
         val now = System.currentTimeMillis()
         if (now - essentialsAt > 5 * 60_000L || essentials.isEmpty()) {
             essentials = buildEssentials()
+            whitelist = buildWhitelist()
             essentialsAt = now
         }
-        return pkg in essentials || pkg.startsWith("com.android.systemui")
     }
+
+    /** 永遠能用、不計時：守門員自己、桌面、鍵盤、系統畫面、權限視窗、電話、鬧鐘。 */
+    private fun isEssential(pkg: String): Boolean {
+        if (pkg == packageName || pkg.startsWith("com.android.systemui")) return true
+        refreshLists()
+        return pkg in essentials
+    }
+
+    /** 白名單：每天 60 分鐘不扣例外時間。 */
+    private fun isWhitelisted(pkg: String): Boolean {
+        if (pkg in Defaults.ALWAYS_ALLOWED) return pkg.lowercase() !in blockedApps()
+        refreshLists()
+        return pkg in whitelist
+    }
+
+    private fun blockedApps() = store.banApps() + store.permitApps()
 
     private fun buildEssentials(): Set<String> {
         val set = HashSet(SYSTEM_ESSENTIALS)
@@ -132,8 +148,13 @@ class GatekeeperService : AccessibilityService() {
         try {
             getSystemService(TelecomManager::class.java)?.defaultDialerPackage?.let { set.add(it) }
         } catch (e: Exception) { }
-        // 用 App 名稱比對白名單；黑名單上的 App 不管名稱是什麼都不算
-        val blocked = store.banApps() + store.permitApps()
+        return set
+    }
+
+    /** 用 App 名稱比對白名單；黑名單上的 App 不管名稱是什麼都不算。 */
+    private fun buildWhitelist(): Set<String> {
+        val set = HashSet<String>()
+        val blocked = blockedApps()
         try {
             for (app in packageManager.getInstalledApplications(0)) {
                 if (app.packageName.lowercase() in blocked) continue
@@ -141,20 +162,21 @@ class GatekeeperService : AccessibilityService() {
                 if (Defaults.ALWAYS_ALLOWED_LABELS.any { label.contains(it) }) set.add(app.packageName)
             }
         } catch (e: Exception) { }
-        set.removeAll { it.lowercase() in blocked }
         return set
     }
 
-    /** 回傳 true 表示已經因為例外時間用完被踢出去。 */
+    /** 回傳 true 表示已經因為時間用完被踢出去。 */
     private fun enforceDailyLimit(eventPkg: String): Boolean {
-        if (!store.overLimit() || store.limitUnlocked()) return false
+        if (store.limitUnlocked()) return false
         val fg = rootInActiveWindow?.packageName?.toString() ?: eventPkg
-        if (isAlwaysAllowed(fg) || store.isAllowed(fg)) return false
+        if (isEssential(fg) || store.isAllowed(fg)) return false
+        if (isWhitelisted(fg) && !store.whitelistOver()) return false
+        if (!store.overLimit()) return false   // 還有例外時間
         performGlobalAction(GLOBAL_ACTION_HOME)
         val now = System.currentTimeMillis()
         if (now - lastLimitToast > 30_000) {
             lastLimitToast = now
-            Toast.makeText(this, "今天 ${Rules.DAILY_LIMIT_MINUTES} 分鐘例外時間用完了，只剩白名單 App", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "今天的白名單 ${Rules.WHITELIST_DAILY_MINUTES} 分鐘和例外時間 ${Rules.DAILY_LIMIT_MINUTES} 分鐘都用完了，要說服守門員才能用", Toast.LENGTH_SHORT).show()
         }
         return true
     }
