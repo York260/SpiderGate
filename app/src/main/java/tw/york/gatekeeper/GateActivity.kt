@@ -120,9 +120,6 @@ class GateActivity : Activity() {
                 "我們剛剛才談過喔，冷卻中，還要 ${Store.minutesLeft(store.cooldownUntil)} 分鐘才能再申請。\n" +
                     STUDY_IDEAS.random()
             )
-            store.unlocksToday() >= Rules.MAX_UNLOCKS_PER_DAY -> lock(
-                "今天 ${Rules.MAX_UNLOCKS_PER_DAY} 次放行已經用完了，明天再說。\n${STUDY_IDEAS.random()}"
-            )
             store.apiKey.isBlank() -> lock("還沒設定 API 金鑰，我沒辦法跟你談，所以一律不放行。")
             else -> {
                 val opening = "嘿，你想打開「$target」。沒問題，先跟我說兩件事：\n" +
@@ -179,9 +176,6 @@ class GateActivity : Activity() {
         when {
             !store.overLimit() -> lock("今天的例外時間還剩 ${Rules.DAILY_LIMIT_MINUTES - store.usedMinutesToday()} 分鐘，先用完再來申請。")
             store.limitUnlocked() -> lock("已經在解鎖中了，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘。")
-            store.limitUnlocksToday() >= Rules.MAX_LIMIT_UNLOCKS_PER_DAY -> lock(
-                "今天 ${Rules.MAX_LIMIT_UNLOCKS_PER_DAY} 次解鎖都用完了。LINE、Claude、Spotify 還能用，其他的明天再說。"
-            )
             store.inCooldown() -> lock("冷卻中，還要 ${Store.minutesLeft(store.cooldownUntil)} 分鐘才能再申請。")
             store.apiKey.isBlank() -> lock("還沒設定 API 金鑰，我沒辦法跟你談，所以一律不放行。")
             else -> beginChat(
@@ -339,7 +333,7 @@ $persona
 
 情境：他剛剛想打開「$target」，被攔了下來。
 現在時間：${now()}
-今天已放行：${store.unlocksToday()} / ${Rules.MAX_UNLOCKS_PER_DAY} 次
+今天已放行：${store.unlocksToday()} 次（沒有次數上限，每次都要講得出理由）
 目前是第 $rounds 輪（最多 ${Rules.MAX_ROUNDS} 輪）
 
 這是「許可制」：使用者只要簡單講出正當理由，並預估需要的時間，就可以放行。
@@ -402,7 +396,7 @@ $persona
 
 情境：他的手機全天全面鎖定，只有白名單 App 能用（LINE、Claude、Spotify、相機、地圖、YouBike、電話、簡訊、時鐘、計算機、行動郵局、高鐵購票、掃描、運動 App 等）。白名單每天只能用 ${Rules.WHITELIST_DAILY_MINUTES} 分鐘，之後跟其他 App 一樣改扣每天 ${Rules.DAILY_LIMIT_MINUTES} 分鐘的例外時間；他今天兩種時間都用完了，現在連白名單也鎖住，只剩電話、鬧鐘這類必要功能（這些規則都是他自己訂的）。他想解除全面鎖定 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘。
 現在時間：${now()}
-今天已解鎖：${store.limitUnlocksToday()} / ${Rules.MAX_LIMIT_UNLOCKS_PER_DAY} 次
+今天已解鎖：${store.limitUnlocksToday()} 次（沒有次數上限，但解鎖次數越多，越要確認理由真的必要）
 目前是第 $rounds 輪（最多 ${Rules.MAX_ROUNDS} 輪）
 
 判斷方式：

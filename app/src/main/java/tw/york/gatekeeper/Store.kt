@@ -11,7 +11,6 @@ object Rules {
     const val LOCKDOWN = false
 
     const val MAX_MINUTES = 30
-    const val MAX_UNLOCKS_PER_DAY = 5
     const val COOLDOWN_MINUTES = 15
     const val MAX_ROUNDS = 6
 
@@ -27,7 +26,6 @@ object Rules {
     // 白名單 App 每天 60 分鐘，用完改扣例外時間
     const val WHITELIST_DAILY_MINUTES = 60
     const val LIMIT_UNLOCK_MINUTES = 10
-    const val MAX_LIMIT_UNLOCKS_PER_DAY = 3
 }
 
 object Defaults {
@@ -161,7 +159,6 @@ class Store(context: Context) {
 
     /** 程式最後把關：超過次數就不放行。 */
     fun grant(key: String, minutes: Int): Boolean {
-        if (unlocksToday() >= Rules.MAX_UNLOCKS_PER_DAY) return false
         val m = minutes.coerceIn(1, Rules.MAX_MINUTES)
         p.edit()
             .putString("day", today())
@@ -265,7 +262,6 @@ class Store(context: Context) {
         if (p.getString("luDay", "") == today()) p.getInt("luCount", 0) else 0
 
     fun grantLimitUnlock(): Boolean {
-        if (limitUnlocksToday() >= Rules.MAX_LIMIT_UNLOCKS_PER_DAY) return false
         p.edit()
             .putString("luDay", today())
             .putInt("luCount", limitUnlocksToday() + 1)

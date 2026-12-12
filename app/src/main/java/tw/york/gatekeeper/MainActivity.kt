@@ -159,7 +159,7 @@ class MainActivity : Activity() {
             appendLine("今天白名單：${store.whitelistMinutesToday()} / ${Rules.WHITELIST_DAILY_MINUTES} 分鐘")
             appendLine("今天例外時間：${store.usedMinutesToday()} / ${Rules.DAILY_LIMIT_MINUTES} 分鐘")
             if (store.limitUnlocked()) appendLine("全面鎖定解除中，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘")
-            appendLine("今天放行：${store.unlocksToday()} / ${Rules.MAX_UNLOCKS_PER_DAY} 次")
+            appendLine("今天說服成功：${store.unlocksToday() + store.limitUnlocksToday()} 次")
             appendLine("今天運動獎勵：${store.exerciseGrantsToday()} / ${Rules.MAX_EXERCISE_GRANTS_PER_DAY} 次")
             if (store.inCooldown()) appendLine("冷卻中，還要 ${Store.minutesLeft(store.cooldownUntil)} 分鐘")
             if (allows.isEmpty()) {
