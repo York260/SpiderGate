@@ -1,7 +1,13 @@
 package tw.york.gatekeeper
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.Intent
+import android.os.PowerManager
+import android.os.SystemClock
+import android.telecom.TelecomManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -23,11 +29,18 @@ class GatekeeperService : AccessibilityService() {
     private var lastContentCheck = 0L
     private var lastGateLaunch = 0L
 
+    private var lastTickAt = 0L
+    private var lastWidgetMinute = -1
+    private var lastLimitToast = 0L
+    private var essentials: Set<String> = emptySet()
+    private var essentialsAt = 0L
+
     private val tick = object : Runnable {
         override fun run() {
+            countUsage()
             stopAudioIfExerciseEnded()
             checkCurrentWindow()
-            handler.postDelayed(this, 10_000)
+            handler.postDelayed(this, 5_000)
         }
     }
 
@@ -35,7 +48,8 @@ class GatekeeperService : AccessibilityService() {
         super.onServiceConnected()
         store = Store(this)
         handler.removeCallbacks(tick)
-        handler.postDelayed(tick, 15_000)
+        lastTickAt = SystemClock.elapsedRealtime()
+        handler.postDelayed(tick, 5_000)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -72,7 +86,67 @@ class GatekeeperService : AccessibilityService() {
         evaluate(pkg)
     }
 
+    // ---------- 每日使用上限 ----------
+
+    /** 螢幕亮著、而且已解鎖的時間才算使用時間。睡眠期間的大空檔不算。 */
+    private fun countUsage() {
+        val now = SystemClock.elapsedRealtime()
+        val delta = now - lastTickAt
+        lastTickAt = now
+        val pm = getSystemService(PowerManager::class.java)
+        val km = getSystemService(KeyguardManager::class.java)
+        if (pm != null && km != null && pm.isInteractive && !km.isKeyguardLocked && delta in 1..20_000) {
+            store.addUsage(delta)
+        }
+        val minute = store.usedMinutesToday()
+        if (minute != lastWidgetMinute) {
+            lastWidgetMinute = minute
+            UsageWidget.render(this)
+        }
+    }
+
+    /** 超過上限後也一定要能用的：白名單、桌面、鍵盤、系統畫面、電話、鬧鐘。 */
+    private fun isAlwaysAllowed(pkg: String): Boolean {
+        if (pkg == packageName || pkg in Defaults.ALWAYS_ALLOWED) return true
+        val now = System.currentTimeMillis()
+        if (now - essentialsAt > 5 * 60_000L || essentials.isEmpty()) {
+            essentials = buildEssentials()
+            essentialsAt = now
+        }
+        return pkg in essentials || pkg.startsWith("com.android.systemui")
+    }
+
+    private fun buildEssentials(): Set<String> {
+        val set = HashSet(SYSTEM_ESSENTIALS)
+        try {
+            val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            packageManager.queryIntentActivities(home, 0).forEach { set.add(it.activityInfo.packageName) }
+        } catch (e: Exception) { }
+        try {
+            getSystemService(InputMethodManager::class.java)?.enabledInputMethodList?.forEach { set.add(it.packageName) }
+        } catch (e: Exception) { }
+        try {
+            getSystemService(TelecomManager::class.java)?.defaultDialerPackage?.let { set.add(it) }
+        } catch (e: Exception) { }
+        return set
+    }
+
+    /** 回傳 true 表示已經因為超過上限被踢出去。 */
+    private fun enforceDailyLimit(eventPkg: String): Boolean {
+        if (!store.overLimit() || store.limitUnlocked()) return false
+        val fg = rootInActiveWindow?.packageName?.toString() ?: eventPkg
+        if (isAlwaysAllowed(fg)) return false
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        val now = System.currentTimeMillis()
+        if (now - lastLimitToast > 30_000) {
+            lastLimitToast = now
+            Toast.makeText(this, "今天 ${Rules.DAILY_LIMIT_MINUTES} 分鐘用完了，只剩 LINE、Claude、Spotify", Toast.LENGTH_SHORT).show()
+        }
+        return true
+    }
+
     private fun evaluate(pkg: String) {
+        if (enforceDailyLimit(pkg)) return
         if (pkg == packageName) return
 
         // 1. 絕對禁止的 App
@@ -164,6 +238,15 @@ class GatekeeperService : AccessibilityService() {
     }
 
     companion object {
+        /** 系統必要畫面：權限視窗、電話、鬧鐘。 */
+        val SYSTEM_ESSENTIALS = setOf(
+            "android",
+            "com.google.android.permissioncontroller", "com.android.permissioncontroller",
+            "com.android.phone", "com.android.server.telecom",
+            "com.samsung.android.incallui", "com.samsung.android.dialer", "com.google.android.dialer",
+            "com.sec.android.app.clockpackage", "com.google.android.deskclock"
+        )
+
         /** 各瀏覽器網址列的元件 ID。不在這裡的瀏覽器，交給 AppBlock 的「封鎖不支援的瀏覽器」。 */
         val BROWSERS: Map<String, List<String>> = mapOf(
             "com.android.chrome" to listOf("com.android.chrome:id/url_bar"),

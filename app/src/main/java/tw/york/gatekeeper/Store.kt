@@ -8,7 +8,7 @@ import java.util.Locale
 /** 寫死的規則：AI 改不了這些。 */
 object Rules {
     /** 鐵壁模式：使用者自己要求「不要讓我成功」。開著時，程式一律不放行，守門員負責裝傻拖時間。 */
-    const val LOCKDOWN = true
+    const val LOCKDOWN = false
 
     const val MAX_MINUTES = 30
     const val MAX_UNLOCKS_PER_DAY = 5
@@ -21,9 +21,21 @@ object Rules {
 
     // 搭返校專車：聽小說 1 小時，一天一次
     const val COMMUTE_MINUTES = 60
+
+    // 每日手機使用上限：超過後只剩白名單能用
+    const val DAILY_LIMIT_MINUTES = 60
+    const val LIMIT_UNLOCK_MINUTES = 10
+    const val MAX_LIMIT_UNLOCKS_PER_DAY = 3
 }
 
 object Defaults {
+    /** 超過每日上限後，還能用的 App（寫死，不能自己加）。 */
+    val ALWAYS_ALLOWED = setOf(
+        "jp.naver.line.android",   // LINE
+        "com.anthropic.claude",    // Claude
+        "com.spotify.music"        // Spotify
+    )
+
     // ---- 許可制：說得出正當理由＋預估時間，就開指定的那一個 ----
     val PERMIT_APPS = setOf(
         "com.google.android.youtube",
@@ -199,6 +211,34 @@ class Store(context: Context) {
     }
 
     fun markRewardPaused() { p.edit().putBoolean("rewardPaused", true).apply() }
+
+    // ---- 每日使用時間 ----
+    fun usedMsToday(): Long =
+        if (p.getString("usedDay", "") == today()) p.getLong("usedMs", 0L) else 0L
+
+    fun addUsage(ms: Long) {
+        val base = usedMsToday()
+        p.edit().putString("usedDay", today()).putLong("usedMs", base + ms).apply()
+    }
+
+    fun usedMinutesToday(): Int = (usedMsToday() / 60_000).toInt()
+    fun overLimit() = usedMinutesToday() >= Rules.DAILY_LIMIT_MINUTES
+
+    val limitUnlockUntil: Long get() = p.getLong("limitUnlockUntil", 0L)
+    fun limitUnlocked() = System.currentTimeMillis() < limitUnlockUntil
+
+    fun limitUnlocksToday(): Int =
+        if (p.getString("luDay", "") == today()) p.getInt("luCount", 0) else 0
+
+    fun grantLimitUnlock(): Boolean {
+        if (limitUnlocksToday() >= Rules.MAX_LIMIT_UNLOCKS_PER_DAY) return false
+        p.edit()
+            .putString("luDay", today())
+            .putInt("luCount", limitUnlocksToday() + 1)
+            .putLong("limitUnlockUntil", System.currentTimeMillis() + Rules.LIMIT_UNLOCK_MINUTES * 60_000L)
+            .apply()
+        return true
+    }
 
     private fun today() = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
 
