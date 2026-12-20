@@ -25,10 +25,6 @@ object Rules {
     const val DAILY_LIMIT_MINUTES = 30
     // 白名單 App 每天 60 分鐘，用完改扣例外時間
     const val WHITELIST_DAILY_MINUTES = 60
-
-    // 抒發時間：瀏覽器直接解鎖，不用說服、不扣例外時間
-    const val RELIEF_MINUTES = 20
-    const val MAX_RELIEF_PER_DAY = 2
     const val LIMIT_UNLOCK_MINUTES = 10
 }
 
@@ -270,23 +266,6 @@ class Store(context: Context) {
             .putString("luDay", today())
             .putInt("luCount", limitUnlocksToday() + 1)
             .putLong("limitUnlockUntil", System.currentTimeMillis() + Rules.LIMIT_UNLOCK_MINUTES * 60_000L)
-            .apply()
-        return true
-    }
-
-    // ---- 抒發時間 ----
-    val reliefUntil: Long get() = p.getLong("reliefUntil", 0L)
-    fun reliefActive() = System.currentTimeMillis() < reliefUntil
-
-    fun reliefToday(): Int =
-        if (p.getString("reliefDay", "") == today()) p.getInt("reliefCount", 0) else 0
-
-    fun grantRelief(): Boolean {
-        if (reliefToday() >= Rules.MAX_RELIEF_PER_DAY) return false
-        p.edit()
-            .putString("reliefDay", today())
-            .putInt("reliefCount", reliefToday() + 1)
-            .putLong("reliefUntil", System.currentTimeMillis() + Rules.RELIEF_MINUTES * 60_000L)
             .apply()
         return true
     }
