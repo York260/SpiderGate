@@ -99,6 +99,16 @@ class MainActivity : Activity() {
             )
         }
 
+        section(col, "抒發時間")
+        button(col, "抒發一下（瀏覽器解鎖 ${Rules.RELIEF_MINUTES} 分鐘，不用說服）") {
+            when {
+                store.reliefActive() -> toast("已經在抒發時間了，還剩 ${Store.minutesLeft(store.reliefUntil)} 分鐘")
+                store.grantRelief() -> toast("瀏覽器解鎖 ${Rules.RELIEF_MINUTES} 分鐘，時間到自動鎖回去")
+                else -> toast("今天 ${Rules.MAX_RELIEF_PER_DAY} 次都用過了")
+            }
+            refresh()
+        }
+
         section(col, "申請使用")
         button(col, "申請打開 App（講理由＋時間）") { pickTarget(GateActivity.MODE_PERMIT) }
 
@@ -157,6 +167,8 @@ class MainActivity : Activity() {
             appendLine("API 金鑰：${if (store.apiKey.isNotBlank()) "已設定" else "未設定"}")
             appendLine("計步器：${if (stepsOk()) "已允許" else "未允許"}")
             appendLine("今天白名單：${store.whitelistMinutesToday()} / ${Rules.WHITELIST_DAILY_MINUTES} 分鐘")
+            if (store.reliefActive()) appendLine("抒發時間中，還剩 ${Store.minutesLeft(store.reliefUntil)} 分鐘")
+            appendLine("今天抒發時間：${store.reliefToday()} / ${Rules.MAX_RELIEF_PER_DAY} 次")
             appendLine("今天例外時間：${store.usedMinutesToday()} / ${Rules.DAILY_LIMIT_MINUTES} 分鐘")
             if (store.limitUnlocked()) appendLine("全面鎖定解除中，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘")
             appendLine("今天說服成功：${store.unlocksToday() + store.limitUnlocksToday()} 次")

@@ -98,7 +98,8 @@ class GatekeeperService : AccessibilityService() {
         val km = getSystemService(KeyguardManager::class.java)
         if (pm != null && km != null && pm.isInteractive && !km.isKeyguardLocked && delta in 1..20_000) {
             val fg = rootInActiveWindow?.packageName?.toString()
-            if (fg != null && !isEssential(fg) && !store.isAllowed(fg) && !store.limitUnlocked()) {
+            val reliefBrowser = fg != null && store.reliefActive() && BROWSERS.containsKey(fg)
+            if (fg != null && !reliefBrowser && !isEssential(fg) && !store.isAllowed(fg) && !store.limitUnlocked()) {
                 // 白名單先扣自己的 60 分鐘，用完再扣例外時間；其他 App 直接扣例外時間
                 if (isWhitelisted(fg) && !store.whitelistOver()) store.addWhitelistUsage(delta)
                 else store.addUsage(delta)
@@ -170,6 +171,7 @@ class GatekeeperService : AccessibilityService() {
         if (store.limitUnlocked()) return false
         val fg = rootInActiveWindow?.packageName?.toString() ?: eventPkg
         if (isEssential(fg) || store.isAllowed(fg)) return false
+        if (store.reliefActive() && BROWSERS.containsKey(fg)) return false   // 抒發時間：瀏覽器放行
         if (isWhitelisted(fg) && !store.whitelistOver()) return false
         if (!store.overLimit()) return false   // 還有例外時間
         performGlobalAction(GLOBAL_ACTION_HOME)
