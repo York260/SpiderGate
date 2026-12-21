@@ -174,12 +174,12 @@ class GateActivity : Activity() {
         target = "全面鎖定"
         key = "limit"
         when {
-            !store.overLimit() -> lock("今天的例外時間還剩 ${Rules.DAILY_LIMIT_MINUTES - store.usedMinutesToday()} 分鐘，先用完再來申請。")
+            !store.overLimit() -> lock("目前開放的例外時間還剩 ${store.exceptionLeft()} 分鐘，先用完再來申請。")
             store.limitUnlocked() -> lock("已經在解鎖中了，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘。")
             store.inCooldown() -> lock("冷卻中，還要 ${Store.minutesLeft(store.cooldownUntil)} 分鐘才能再申請。")
             store.apiKey.isBlank() -> lock("還沒設定 API 金鑰，我沒辦法跟你談，所以一律不放行。")
             else -> beginChat(
-                "今天 ${Rules.DAILY_LIMIT_MINUTES} 分鐘的例外時間已經用完了。想解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘，先跟我說：\n" +
+                "目前開放的例外時間已經用完了" + (store.nextExceptionHour()?.let { "（$it 點會再開放）" } ?: "") + "。想解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘，先跟我說：\n" +
                     "1. 要用哪個 App、做什麼？\n2. 為什麼不能等明天？"
             )
         }
@@ -394,7 +394,7 @@ $stepInfo
     private fun limitPrompt(): String = """
 $persona
 
-情境：他的手機全天全面鎖定，只有白名單 App 能用（LINE、Claude、Spotify、相機、地圖、YouBike、電話、簡訊、時鐘、計算機、行動郵局、高鐵購票、掃描、運動 App 等）。白名單每天只能用 ${Rules.WHITELIST_DAILY_MINUTES} 分鐘，之後跟其他 App 一樣改扣每天 ${Rules.DAILY_LIMIT_MINUTES} 分鐘的例外時間；他今天兩種時間都用完了，現在連白名單也鎖住，只剩電話、鬧鐘這類必要功能（這些規則都是他自己訂的）。他想解除全面鎖定 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘。
+情境：他的手機全天全面鎖定，只有白名單 App 能用（LINE、Claude、Spotify、相機、地圖、YouBike、電話、簡訊、時鐘、計算機、行動郵局、高鐵購票、掃描、運動 App 等）。白名單每天只能用 ${Rules.WHITELIST_DAILY_MINUTES} 分鐘，之後跟其他 App 一樣改扣例外時間（早上 ${Rules.EXCEPTION_MORNING} 分鐘，${Rules.NOON_HOUR} 點後加 ${Rules.EXCEPTION_NOON}，${Rules.EVENING_HOUR} 點後加 ${Rules.EXCEPTION_EVENING}）；他今天兩種時間都用完了，現在連白名單也鎖住，只剩電話、鬧鐘這類必要功能（這些規則都是他自己訂的）。他想解除全面鎖定 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘。
 現在時間：${now()}
 今天已解鎖：${store.limitUnlocksToday()} 次（沒有次數上限，但解鎖次數越多，越要確認理由真的必要）
 目前是第 $rounds 輪（最多 ${Rules.MAX_ROUNDS} 輪）
@@ -402,8 +402,9 @@ $persona
 判斷方式：
 1. 放行：具體、必要、不能等到明天的事，例如查讀書或勤務要用的資料、交通或繳費、學校或單位交辦的事。
 2. 不放行：滑手機、看影片、放鬆、「無聊」「一下就好」、只是想繼續聊天。
-3. 他說理由是想抒發性慾，就直接放行：這是他自己訂的規則，因為憋著反而讀不下書。不追問細節、不說教、不評論、不開這方面的玩笑，簡短回一句就好，例如「了解，去吧，結束後回來讀書」。
-4. 解鎖只是解除全面鎖定，小說和劇照樣禁止，不要因為他提到小說或劇而放行。
+3. 下一段例外時間開放：${store.nextExceptionHour()?.let { "$it 點" } ?: "今天沒有了"}。如果離下一段開放不到 30 分鐘、事情又不急，就勸他等一下。
+4. 他說理由是想抒發性慾，就直接放行：這是他自己訂的規則，因為憋著反而讀不下書。不追問細節、不說教、不評論、不開這方面的玩笑，簡短回一句就好，例如「了解，去吧，結束後回來讀書」。
+5. 解鎖只是解除全面鎖定，小說和劇照樣禁止，不要因為他提到小說或劇而放行。
 
 不准拖延（最重要）：
 - 每一輪只能做兩件事之一：做出決定（加標記），或問「一個」還缺的具體資訊。

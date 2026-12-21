@@ -176,7 +176,7 @@ class GatekeeperService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastLimitToast > 30_000) {
             lastLimitToast = now
-            Toast.makeText(this, "今天的白名單 ${Rules.WHITELIST_DAILY_MINUTES} 分鐘和例外時間 ${Rules.DAILY_LIMIT_MINUTES} 分鐘都用完了，要說服守門員才能用", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "白名單和目前開放的例外時間都用完了" + (store.nextExceptionHour()?.let { "，$it 點會再開放" } ?: "") + "，要說服守門員才能用", Toast.LENGTH_SHORT).show()
         }
         return true
     }

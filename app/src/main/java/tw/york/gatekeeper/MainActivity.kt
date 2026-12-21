@@ -50,17 +50,20 @@ class MainActivity : Activity() {
         col.addView(status)
 
         section(col, "第一次設定")
+        col.addView(TextView(this).apply {
+            text = "完成第一次設定（無障礙服務已開、金鑰已設定）後，這一區會上鎖，要改得先解數學題。"
+        })
         button(col, "1. 開啟無障礙服務") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            guarded { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
-        button(col, "2. 啟用裝置管理員（防止被解除安裝）") { requestAdmin() }
-        button(col, "3. 允許計步器（運動獎勵用來查證）") {
+        button(col, "2. 啟用裝置管理員（防止被解除安裝）") { guarded { requestAdmin() } }
+        button(col, "3. 允許計步器（運動獎勵用來查證）") { guarded {
             if (Build.VERSION.SDK_INT >= 29) {
                 requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), 1)
             } else {
                 toast("這支手機不用另外授權")
             }
-        }
+        } }
 
         section(col, "Claude API 金鑰")
         keyEdit = EditText(this).apply {
@@ -72,7 +75,7 @@ class MainActivity : Activity() {
             val k = keyEdit.text.toString().trim()
             if (k.isEmpty()) {
                 toast("金鑰是空的")
-            } else {
+            } else guarded {
                 store.apiKey = k
                 keyEdit.setText("")
                 toast("已儲存")
@@ -83,12 +86,18 @@ class MainActivity : Activity() {
         col.addView(TextView(this).apply { text = "模型名稱（通常不用改）" })
         col.addView(modelEdit)
         button(col, "儲存模型") {
-            store.model = modelEdit.text.toString()
+            guarded {
+                store.model = modelEdit.text.toString()
+                toast("已儲存")
+            }
             modelEdit.setText(store.model)
-            toast("已儲存")
         }
 
-        section(col, "全天全面鎖定（例外時間 ${Rules.DAILY_LIMIT_MINUTES} 分鐘）")
+        section(col, "全天全面鎖定")
+        col.addView(TextView(this).apply {
+            text = "例外時間：早上 ${Rules.EXCEPTION_MORNING} 分鐘，${Rules.NOON_HOUR} 點後再加 ${Rules.EXCEPTION_NOON} 分鐘，" +
+                "${Rules.EVENING_HOUR} 點後再加 ${Rules.EXCEPTION_EVENING} 分鐘。沒用完的會留到後面。"
+        })
         button(col, "例外時間用完：申請解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘") {
             startActivity(
                 Intent(this, GateActivity::class.java)
@@ -157,7 +166,9 @@ class MainActivity : Activity() {
             appendLine("API 金鑰：${if (store.apiKey.isNotBlank()) "已設定" else "未設定"}")
             appendLine("計步器：${if (stepsOk()) "已允許" else "未允許"}")
             appendLine("今天白名單：${store.whitelistMinutesToday()} / ${Rules.WHITELIST_DAILY_MINUTES} 分鐘")
-            appendLine("今天例外時間：${store.usedMinutesToday()} / ${Rules.DAILY_LIMIT_MINUTES} 分鐘")
+            appendLine("今天例外時間：${store.usedMinutesToday()} / ${store.exceptionAllowance()} 分鐘（目前開放）")
+            store.nextExceptionHour()?.let { appendLine("下一段例外時間：$it 點開放") }
+            appendLine("設定鎖：${if (setupLocked()) "已上鎖（要解數學題）" else "未上鎖"}")
             if (store.limitUnlocked()) appendLine("全面鎖定解除中，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘")
             appendLine("今天說服成功：${store.unlocksToday() + store.limitUnlocksToday()} 次")
             appendLine("今天運動獎勵：${store.exerciseGrantsToday()} / ${Rules.MAX_EXERCISE_GRANTS_PER_DAY} 次")
@@ -210,6 +221,13 @@ class MainActivity : Activity() {
                 )
             }
             .show()
+    }
+
+    /** 第一次設定完成＝無障礙服務開著、金鑰設好了。 */
+    private fun setupLocked(): Boolean = store.apiKey.isNotBlank() && a11yOn()
+
+    private fun guarded(action: () -> Unit) {
+        if (setupLocked()) MathLock.challenge(this, store) { action(); refresh() } else action()
     }
 
     private fun stepsOk(): Boolean =

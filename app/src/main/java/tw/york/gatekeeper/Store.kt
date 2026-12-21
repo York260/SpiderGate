@@ -22,7 +22,15 @@ object Rules {
     const val COMMUTE_MINUTES = 60
 
     // 全天全面鎖定：白名單以外的 App，每天共有 30 分鐘「例外時間」，用多少扣多少
-    const val DAILY_LIMIT_MINUTES = 30
+    // 例外時間分段開放：早上 15 分鐘，12 點後再加 15，18 點後再加 10（沒用完的會累積到晚上）
+    const val EXCEPTION_MORNING = 15
+    const val EXCEPTION_NOON = 15
+    const val EXCEPTION_EVENING = 10
+    const val NOON_HOUR = 12
+    const val EVENING_HOUR = 18
+
+    // 設定鎖：數學題答錯後要等多久才能再試
+    const val MATH_RETRY_MINUTES = 2
     // 白名單 App 每天 60 分鐘，用完改扣例外時間
     const val WHITELIST_DAILY_MINUTES = 60
     const val LIMIT_UNLOCK_MINUTES = 10
@@ -253,7 +261,34 @@ class Store(context: Context) {
     fun whitelistOver() = whitelistMinutesToday() >= Rules.WHITELIST_DAILY_MINUTES
 
     fun usedMinutesToday(): Int = (usedMsToday() / 60_000).toInt()
-    fun overLimit() = usedMinutesToday() >= Rules.DAILY_LIMIT_MINUTES
+    /** 到目前為止，今天總共開放了幾分鐘例外時間。 */
+    fun exceptionAllowance(): Int {
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        var m = Rules.EXCEPTION_MORNING
+        if (h >= Rules.NOON_HOUR) m += Rules.EXCEPTION_NOON
+        if (h >= Rules.EVENING_HOUR) m += Rules.EXCEPTION_EVENING
+        return m
+    }
+
+    fun exceptionLeft(): Int = (exceptionAllowance() - usedMinutesToday()).coerceAtLeast(0)
+
+    /** 下一段例外時間幾點開放；今天都開完了回傳 null。 */
+    fun nextExceptionHour(): Int? {
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return when {
+            h < Rules.NOON_HOUR -> Rules.NOON_HOUR
+            h < Rules.EVENING_HOUR -> Rules.EVENING_HOUR
+            else -> null
+        }
+    }
+
+    fun overLimit() = usedMinutesToday() >= exceptionAllowance()
+
+    // ---- 設定鎖（數學題）----
+    val mathRetryAt: Long get() = p.getLong("mathRetryAt", 0L)
+    fun mathFailed() {
+        p.edit().putLong("mathRetryAt", System.currentTimeMillis() + Rules.MATH_RETRY_MINUTES * 60_000L).apply()
+    }
 
     val limitUnlockUntil: Long get() = p.getLong("limitUnlockUntil", 0L)
     fun limitUnlocked() = System.currentTimeMillis() < limitUnlockUntil

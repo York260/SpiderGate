@@ -11,8 +11,8 @@ android {
         applicationId = "tw.york.gatekeeper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "0.9.4"
+        versionCode = 19
+        versionName = "0.10.0"
     }
 
     // 固定簽章：之後的新版才能直接覆蓋安裝

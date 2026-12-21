@@ -19,7 +19,7 @@
         android:id="@+id/widget_used"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="白名單 0/60　例外 0/30"
+        android:text="白名單 0/60　例外 0/15"
         android:textColor="#2B2B2B"
         android:textSize="18sp"
         android:textStyle="bold" />
@@ -29,7 +29,7 @@
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:max="90"
+        android:max="100"
         android:progress="0" />
 
     <TextView
