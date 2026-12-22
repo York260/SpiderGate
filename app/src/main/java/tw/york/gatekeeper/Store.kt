@@ -311,6 +311,19 @@ class Store(context: Context) {
         return m
     }
 
+    // ---- 今日紀錄（主畫面顯示）----
+    fun addLog(entry: String) {
+        val time = SimpleDateFormat("HH:mm", Locale.TAIWAN).format(Date())
+        val lines = todayLog().toMutableList()
+        lines.add(0, "$time  ${entry.replace('\n', ' ').take(40)}")
+        p.edit().putString("logDay", today()).putString("log", lines.take(20).joinToString("\n")).apply()
+    }
+
+    /** 今天的紀錄，新的在前。 */
+    fun todayLog(): List<String> =
+        if (p.getString("logDay", "") == today()) (p.getString("log", "") ?: "").split("\n").filter { it.isNotBlank() }
+        else emptyList()
+
     // ---- 設定鎖（數學題）----
     val mathRetryAt: Long get() = p.getLong("mathRetryAt", 0L)
     fun mathFailed() {

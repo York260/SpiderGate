@@ -10,7 +10,7 @@
         android:allowBackup="false"
         android:icon="@android:drawable/ic_lock_idle_lock"
         android:label="守門員"
-        android:theme="@android:style/Theme.Material.Light.DarkActionBar">
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
             android:name=".MainActivity"
@@ -22,12 +22,16 @@
         </activity>
 
         <activity
+            android:name=".SettingsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".GateActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity="tw.york.gatekeeper.gate"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:theme="@android:style/Theme.Material.NoActionBar"
             android:windowSoftInputMode="adjustResize" />
 
         <service

@@ -11,8 +11,9 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="今日手機使用"
-        android:textColor="#555555"
+        android:text="SPIDERGATE // 今日使用"
+        android:fontFamily="monospace"
+        android:textColor="#8A96AD"
         android:textSize="13sp" />
 
     <TextView
@@ -20,13 +21,15 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="白名單 0/60　例外 0/15"
-        android:textColor="#2B2B2B"
+        android:textColor="#E8ECF4"
         android:textSize="18sp"
         android:textStyle="bold" />
 
     <ProgressBar
         android:id="@+id/widget_bar"
         style="?android:attr/progressBarStyleHorizontal"
+        android:progressTint="#E23B3B"
+        android:progressBackgroundTint="#24304A"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:max="100"
@@ -37,6 +40,6 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text=""
-        android:textColor="#555555"
+        android:textColor="#3FA9F5"
         android:textSize="12sp" />
 </LinearLayout>

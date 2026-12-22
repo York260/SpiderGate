@@ -1,350 +1,294 @@
 package tw.york.gatekeeper
 
-import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.admin.DevicePolicyManager
-import android.content.ComponentName
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.Color
-import android.graphics.Typeface
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
-import android.text.InputType
-import android.widget.Button
-import android.widget.EditText
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
-/** 設定畫面：權限、API 金鑰、黑名單（只能加不能刪）。 */
+/** 主畫面：追蹤器風格的儀表板。設定類放在右上角齒輪。 */
 class MainActivity : Activity() {
 
     private lateinit var store: Store
-    private lateinit var status: TextView
-    private lateinit var lists: TextView
-    private lateinit var keyEdit: EditText
+    private lateinit var pillBox: LinearLayout
+    private lateinit var radar: RadarView
+    private lateinit var leftNum: TextView
+    private lateinit var nextLine: TextView
+    private lateinit var wlNum: TextView
+    private lateinit var wlBar: BarView
+    private lateinit var exNum: TextView
+    private lateinit var exBar: BarView
+    private lateinit var exLabel: TextView
+    private lateinit var targetCount: TextView
+    private lateinit var targetList: LinearLayout
+    private lateinit var logList: LinearLayout
+    private val handler = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() { refresh(); handler.postDelayed(this, 30_000) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
+        Hud.window(this)
         buildUi()
     }
 
     override fun onResume() {
         super.onResume()
-        refresh()
+        handler.post(tick)
     }
+
+    override fun onPause() {
+        handler.removeCallbacks(tick)
+        super.onPause()
+    }
+
+    private fun dp(v: Int) = Hud.dp(this, v)
 
     private fun buildUi() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(32))
+            setPadding(dp(18), dp(20), dp(18), dp(20))
+            setBackgroundColor(Hud.BG)
+            dividerDrawable = Hud.spacer(this@MainActivity, 14)
+            showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
         }
 
-        section(col, "狀態")
-        status = TextView(this).apply { textSize = 15f }
-        col.addView(status)
+        // 標題列
+        val top = Hud.row(this, 10)
+        top.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(Hud.label(this@MainActivity, "SPIDERGATE // TRACKER"))
+            addView(Hud.text(this@MainActivity, "守門員", 28f, bold = true))
+        }, Hud.weight())
+        pillBox = LinearLayout(this)
+        top.addView(pillBox)
+        top.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_settings)
+            background = Hud.box(this@MainActivity, Hud.PANEL, Hud.LINE, 10)
+            contentDescription = "設定"
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        col.addView(top)
 
-        section(col, "第一次設定")
-        col.addView(TextView(this).apply {
-            text = "完成第一次設定（無障礙服務已開、金鑰已設定）後，這一區會上鎖，要改得先解數學題。"
+        // 雷達＋例外時間剩餘
+        val radarCard = Hud.card(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            dividerDrawable = Hud.spacer(this@MainActivity, 14)
+        }
+        radar = RadarView(this)
+        radarCard.addView(radar, LinearLayout.LayoutParams(dp(140), dp(140)))
+        radarCard.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(Hud.label(this@MainActivity, "例外時間 · 剩餘"))
+            addView(Hud.row(this@MainActivity, 4).apply {
+                gravity = Gravity.BOTTOM
+                leftNum = Hud.text(this@MainActivity, "0", 46f, bold = true)
+                addView(leftNum)
+                addView(Hud.text(this@MainActivity, "分鐘", 14f, Hud.MUTED).apply { setPadding(0, 0, 0, dp(8)) })
+            })
+            nextLine = Hud.text(this@MainActivity, "", 12f, Hud.MUTED)
+            addView(nextLine)
+        }, Hud.weight())
+        col.addView(radarCard)
+
+        // 兩條用量
+        val meters = Hud.row(this, 10)
+        fun meter(title: String, color: Int): Triple<LinearLayout, TextView, BarView> {
+            val c = Hud.card(this, 12, 12, 8)
+            val t = Hud.label(this, title)
+            val n = Hud.text(this, "", 20f, bold = true)
+            val b = BarView(this, color)
+            c.addView(t); c.addView(n)
+            c.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)))
+            return Triple(c, n, b)
+        }
+        val (wlCard, wlN, wlB) = meter("白名單", Hud.BLUE)
+        val (exCard, exN, exB) = meter("例外時間", Hud.RED)
+        wlNum = wlN; wlBar = wlB; exNum = exN; exBar = exB
+        exLabel = exCard.getChildAt(0) as TextView
+        meters.addView(wlCard, Hud.weight())
+        meters.addView(exCard, Hud.weight())
+        col.addView(meters)
+
+        // 追蹤目標
+        val targets = Hud.card(this)
+        val head = Hud.row(this)
+        head.addView(Hud.label(this, "追蹤目標"), Hud.weight())
+        targetCount = Hud.label(this, "")
+        head.addView(targetCount)
+        targets.addView(head)
+        targetList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            dividerDrawable = Hud.spacer(this@MainActivity, 10)
+            showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+        }
+        targets.addView(targetList)
+        col.addView(targets)
+
+        // 今日紀錄
+        logList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
+            dividerDrawable = Hud.spacer(this@MainActivity, 6)
+            showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+        }
+        col.addView(logList)
+
+        // 推到底部的按鈕
+        col.addView(LinearLayout(this), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        col.addView(Hud.primary(this, "報告使用目的") { openGate(GateActivity.MODE_EXCEPTION, "例外時間", "exception") })
+        val actions = Hud.row(this)
+        actions.addView(Hud.secondary(this, "解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分") {
+            openGate(GateActivity.MODE_LIMIT, "全面鎖定", "limit")
+        }, Hud.weight())
+        actions.addView(Hud.secondary(this, "運動模式") { pickListenApp(GateActivity.MODE_EXERCISE) }, Hud.weight())
+        actions.addView(Hud.secondary(this, "返校專車") { pickListenApp(GateActivity.MODE_COMMUTE) }, Hud.weight())
+        col.addView(actions)
+
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Hud.BG)
+            isFillViewport = true
+            addView(col)
         })
-        button(col, "1. 開啟無障礙服務") {
-            guarded { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        }
-        button(col, "2. 啟用裝置管理員（防止被解除安裝）") { guarded { requestAdmin() } }
-        button(col, "3. 允許計步器（運動獎勵用來查證）") { guarded {
-            if (Build.VERSION.SDK_INT >= 29) {
-                requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), 1)
-            } else {
-                toast("這支手機不用另外授權")
-            }
-        } }
-
-        section(col, "Claude API 金鑰")
-        keyEdit = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            hint = "sk-ant-..."
-        }
-        col.addView(keyEdit)
-        button(col, "儲存金鑰") {
-            val k = keyEdit.text.toString().trim()
-            if (k.isEmpty()) {
-                toast("金鑰是空的")
-            } else guarded {
-                store.apiKey = k
-                keyEdit.setText("")
-                toast("已儲存")
-                refresh()
-            }
-        }
-        val modelEdit = EditText(this).apply { setText(store.model) }
-        col.addView(TextView(this).apply { text = "模型名稱（通常不用改）" })
-        col.addView(modelEdit)
-        button(col, "儲存模型") {
-            guarded {
-                store.model = modelEdit.text.toString()
-                toast("已儲存")
-            }
-            modelEdit.setText(store.model)
-        }
-
-        section(col, "全天全面鎖定")
-        col.addView(TextView(this).apply {
-            text = "例外時間：早上 ${Rules.EXCEPTION_MORNING} 分鐘，${Rules.NOON_HOUR} 點後再加 ${Rules.EXCEPTION_NOON} 分鐘，" +
-                "${Rules.EVENING_HOUR} 點後再加 ${Rules.EXCEPTION_EVENING} 分鐘。沒用完的會留到後面。" +
-                "每次要用都先跟守門員報告目的，一定會放行；沒講時間就給 ${Rules.EXCEPTION_DEFAULT_MINUTES} 分鐘。"
-        })
-        button(col, "使用例外時間（先報告目的）") {
-            startActivity(
-                Intent(this, GateActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(GateActivity.EXTRA_MODE, GateActivity.MODE_EXCEPTION)
-                    .putExtra(GateActivity.EXTRA_TARGET, "例外時間")
-                    .putExtra(GateActivity.EXTRA_KEY, "exception")
-            )
-        }
-        button(col, "例外時間用完：申請解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘") {
-            startActivity(
-                Intent(this, GateActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(GateActivity.EXTRA_MODE, GateActivity.MODE_LIMIT)
-                    .putExtra(GateActivity.EXTRA_TARGET, "全面鎖定")
-                    .putExtra(GateActivity.EXTRA_KEY, "limit")
-            )
-        }
-
-        section(col, "申請使用")
-        button(col, "申請打開 App（講理由＋時間）") { pickTarget(GateActivity.MODE_PERMIT) }
-
-        section(col, "申請聽小說")
-        button(col, "我在運動，想邊動邊聽小說") { pickTarget(GateActivity.MODE_EXERCISE) }
-        button(col, "我在搭返校專車，想聽小說 1 小時") { pickTarget(GateActivity.MODE_COMMUTE) }
-
-        section(col, "白名單")
-        col.addView(TextView(this).apply {
-            text = "白名單 App 每天可用 ${Rules.WHITELIST_DAILY_MINUTES} 分鐘，不用報告。加入要先解數學題；黑名單上的 App 不能加。"
-        })
-        button(col, "加入白名單 App") { pickWhitelist() }
-
-        section(col, "名單（只能加，不能刪）")
-        lists = TextView(this).apply { textSize = 14f }
-        col.addView(lists)
-        val addEdit = EditText(this).apply { hint = "App 套件名、網域或關鍵字" }
-        col.addView(addEdit)
-        fun addRow(vararg items: Pair<String, (String) -> Boolean>) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((label, action) in items) {
-                row.addView(Button(this).apply {
-                    text = label
-                    setOnClickListener {
-                        if (action(addEdit.text.toString())) {
-                            addEdit.setText("")
-                            toast("已加入")
-                            refresh()
-                        } else {
-                            toast("空白或已經在清單裡")
-                        }
-                    }
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            }
-            col.addView(row)
-        }
-        col.addView(TextView(this).apply { text = "許可制（講理由才開）" })
-        addRow("加 App" to { v: String -> store.addPermitApp(v) }, "加網站" to { v: String -> store.addPermitSite(v) })
-        col.addView(TextView(this).apply { text = "絕對禁止（怎麼說都不開）" })
-        addRow(
-            "加 App" to { v: String -> store.addBanApp(v) },
-            "加網站" to { v: String -> store.addBanSite(v) },
-            "加關鍵字" to { v: String -> store.addBanKeyword(v) }
-        )
-
-        section(col, "測試")
-        button(col, "跟守門員談談") {
-            startActivity(
-                Intent(this, GateActivity::class.java)
-                    .putExtra(GateActivity.EXTRA_TARGET, "測試")
-            )
-        }
-
-        setContentView(ScrollView(this).apply { addView(col) })
     }
 
     private fun refresh() {
-        val allows = store.activeAllowances()
-        status.text = buildString {
-            appendLine("無障礙服務：${if (a11yOn()) "已開啟" else "未開啟（守門員沒在運作）"}")
-            appendLine("裝置管理員：${if (adminOn()) "已啟用" else "未啟用"}")
-            appendLine("API 金鑰：${if (store.apiKey.isNotBlank()) "已設定" else "未設定"}")
-            appendLine("計步器：${if (stepsOk()) "已允許" else "未允許"}")
-            appendLine("今天白名單：${store.whitelistMinutesToday()} / ${Rules.WHITELIST_DAILY_MINUTES} 分鐘")
-            appendLine("今天例外時間：${store.usedMinutesToday()} / ${store.exceptionAllowance()} 分鐘（目前開放）")
-            if (store.exceptionActive()) appendLine("例外時間使用中，還剩 ${Store.minutesLeft(store.exceptionUntil)} 分鐘")
-            store.nextExceptionHour()?.let { appendLine("下一段例外時間：$it 點開放") }
-            appendLine("設定鎖：${if (setupLocked()) "已上鎖（要解數學題）" else "未上鎖"}")
-            if (store.limitUnlocked()) appendLine("全面鎖定解除中，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘")
-            appendLine("今天說服成功：${store.unlocksToday() + store.limitUnlocksToday()} 次")
-            appendLine("今天運動獎勵：${store.exerciseGrantsToday()} / ${Rules.MAX_EXERCISE_GRANTS_PER_DAY} 次")
-            if (store.inCooldown()) appendLine("冷卻中，還要 ${Store.minutesLeft(store.cooldownUntil)} 分鐘")
-            if (allows.isEmpty()) {
-                append("目前：全部鎖定中")
-            } else {
-                append("目前放行：")
-                allows.forEach { (k, until) -> append("\n・$k 還剩 ${Store.minutesLeft(until)} 分鐘") }
+        // 狀態膠囊
+        pillBox.removeAllViews()
+        pillBox.addView(
+            if (Hud.a11yOn(this)) Hud.pill(this, "監控中", Hud.BLUE) else Hud.pill(this, "未運作", Hud.RED)
+        )
+
+        // 例外時間
+        val left = store.exceptionLeft()
+        leftNum.text = if (store.exceptionActive()) Store.minutesLeft(store.exceptionUntil).toString() else left.toString()
+        nextLine.text = when {
+            store.limitUnlocked() -> "全面解鎖中，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘"
+            store.exceptionActive() -> "使用中，這段結束後額度剩 $left 分鐘"
+            else -> store.nextExceptionHour()?.let { h ->
+                val add = if (h == Rules.NOON_HOUR) Rules.EXCEPTION_NOON else Rules.EXCEPTION_EVENING
+                "下一段 $h:00 開放\n+$add 分鐘"
+            } ?: "今天的額度都開放了"
+        }
+
+        // 用量
+        val wl = store.whitelistMinutesToday()
+        wlNum.text = "$wl / ${Rules.WHITELIST_DAILY_MINUTES} 分"
+        wlBar.fraction = wl / Rules.WHITELIST_DAILY_MINUTES.toFloat()
+        val ex = store.usedMinutesToday()
+        val allow = store.exceptionAllowance()
+        exNum.text = "$ex / $allow 分"
+        exBar.fraction = if (allow == 0) 0f else ex / allow.toFloat()
+        exLabel.text = if (store.exceptionActive()) "例外時間 · 使用中" else "例外時間"
+
+        // 追蹤目標
+        val installed = packageManager.getInstalledApplications(0).associateBy { it.packageName.lowercase() }
+        data class T(val pkg: String, val name: String, val rule: String, val status: String, val color: Int, val onTap: (() -> Unit)?)
+        val rows = mutableListOf<T>()
+        for (p in store.permitApps().sorted()) {
+            val app = installed[p] ?: continue
+            val name = packageManager.getApplicationLabel(app).toString()
+            val allowed = store.isAllowed(app.packageName)
+            rows += T(app.packageName, name, "許可制 · 點這裡講理由申請",
+                if (allowed) "放行 ${Store.minutesLeft(store.allowUntil(app.packageName))}分" else "鎖定",
+                if (allowed) Hud.BLUE else Hud.AMBER) { openGate(GateActivity.MODE_PERMIT, name, app.packageName) }
+        }
+        for (p in Defaults.EXCEPTION_APPS.sorted()) {
+            val app = installed[p] ?: continue
+            val name = packageManager.getApplicationLabel(app).toString()
+            rows += T(app.packageName, name, "例外時間 · 報告就放行",
+                if (store.exceptionActive()) "使用中" else "待命", Hud.BLUE) {
+                openGate(GateActivity.MODE_EXCEPTION, "例外時間", "exception")
             }
         }
-        lists.text = buildString {
-            appendLine("【許可制】")
-            appendLine("App：")
-            store.permitApps().sorted().forEach { appendLine("・$it") }
-            appendLine("網站：")
-            store.permitSites().sorted().forEach { appendLine("・$it") }
-            appendLine()
-            appendLine("【自己加的白名單】")
-            val extra = store.extraWhitelist().sorted()
-            if (extra.isEmpty()) appendLine("（還沒有）") else extra.forEach { appendLine("・${labelOf(it)}") }
-            appendLine()
-            appendLine("【絕對禁止】")
-            appendLine("App：")
-            store.banApps().sorted().forEach { appendLine("・$it") }
-            appendLine("網站：")
-            store.banSites().sorted().forEach { appendLine("・$it") }
-            appendLine("關鍵字：")
-            store.banKeywords().sorted().forEach { appendLine("・$it") }
+        for (p in store.banApps().sorted()) {
+            val app = installed[p] ?: continue
+            val name = packageManager.getApplicationLabel(app).toString()
+            rows += T(app.packageName, name, "絕對禁止", "封鎖", Hud.RED, null)
+        }
+        targetList.removeAllViews()
+        if (rows.isEmpty()) targetList.addView(Hud.text(this, "名單上的 App 這支手機都沒裝。", 13f, Hud.MUTED))
+        for (t in rows.take(6)) targetList.addView(targetRow(t.name, t.rule, t.status, t.color, t.onTap))
+        targetCount.text = "${rows.size} TARGETS"
+        radar.blips = rows.count { it.status == "鎖定" || it.status == "封鎖" }
+
+        // 今日紀錄
+        logList.removeAllViews()
+        logList.addView(Hud.label(this, "今日紀錄"))
+        val log = store.todayLog()
+        if (log.isEmpty()) logList.addView(Hud.label(this, "今天還沒有申請紀錄", Hud.TEXT_2))
+        for (line in log.take(3)) {
+            val r = Hud.row(this, 10)
+            r.addView(Hud.label(this, line.take(5), Hud.BLUE))
+            r.addView(Hud.label(this, line.drop(5).trim(), Hud.TEXT_2), Hud.weight())
+            logList.addView(r)
         }
     }
 
-    /** 選要用哪個 App 聽小說，再直接進守門員申請。 */
-    private fun labelOf(pkg: String): String =
-        packageManager.getInstalledApplications(0).firstOrNull { it.packageName.lowercase() == pkg }
-            ?.let { packageManager.getApplicationLabel(it).toString() } ?: pkg
-
-    /** 選一個手機上的 App 加進白名單（已在白名單、黑名單上的不列出）。 */
-    private fun pickWhitelist() {
-        val blocked = store.banApps() + store.permitApps()
-        val extra = store.extraWhitelist()
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(launcher, 0)
-            .map { it.activityInfo.applicationInfo }
-            .distinctBy { it.packageName }
-            .filter { a ->
-                val pkg = a.packageName
-                val low = pkg.lowercase()
-                val label = packageManager.getApplicationLabel(a).toString()
-                pkg != packageName && low !in blocked && low !in extra && pkg !in Defaults.ALWAYS_ALLOWED &&
-                    Defaults.ALWAYS_ALLOWED_LABELS.none { label.lowercase().contains(it) }
-            }
-            .map { it.packageName to packageManager.getApplicationLabel(it).toString() }
-            .sortedBy { it.second }
-        if (apps.isEmpty()) {
-            toast("沒有可以加的 App")
-            return
+    private fun targetRow(name: String, rule: String, status: String, color: Int, onTap: (() -> Unit)?): LinearLayout {
+        val r = Hud.row(this, 10)
+        val code = if (name.first().code < 128) name.take(2).uppercase() else name.take(1)
+        r.addView(TextView(this).apply {
+            text = code
+            typeface = Hud.MONO
+            textSize = 12f
+            setTextColor(Hud.TEXT)
+            gravity = Gravity.CENTER
+            background = Hud.box(this@MainActivity, Hud.PANEL_2, Hud.PANEL_2, 8)
+        }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        r.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(Hud.text(this@MainActivity, name, 14f))
+            addView(Hud.text(this@MainActivity, rule, 11f, Hud.MUTED))
+        }, Hud.weight())
+        r.addView(Hud.chip(this, status, color))
+        if (onTap != null) {
+            r.isClickable = true
+            r.isFocusable = true
+            r.minimumHeight = dp(44)
+            r.contentDescription = "$name，$status，$rule"
+            r.setOnClickListener { onTap() }
         }
-        AlertDialog.Builder(this)
-            .setTitle("要加進白名單的 App")
-            .setItems(apps.map { it.second }.toTypedArray()) { _, which ->
-                val (pkg, label) = apps[which]
-                MathLock.challenge(this, store) {
-                    store.addWhitelistApp(pkg)
-                    toast("已把「$label」加進白名單")
-                    refresh()
-                }
-            }
-            .show()
+        return r
     }
 
-    private fun pickTarget(mode: String) {
-        val source = if (mode == GateActivity.MODE_PERMIT) store.permitApps() else store.banApps() + store.permitApps()
+    private fun openGate(mode: String, target: String, key: String) {
+        startActivity(
+            Intent(this, GateActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(GateActivity.EXTRA_MODE, mode)
+                .putExtra(GateActivity.EXTRA_TARGET, target)
+                .putExtra(GateActivity.EXTRA_KEY, key)
+        )
+    }
+
+    /** 運動／專車：選要用哪個 App 聽小說。 */
+    private fun pickListenApp(mode: String) {
+        val source = store.banApps() + store.permitApps()
         val pkgs = packageManager.getInstalledApplications(0)
             .filter { it.packageName.lowercase() in source }
             .map { it.packageName to packageManager.getApplicationLabel(it).toString() }
             .sortedBy { it.second }
         if (pkgs.isEmpty()) {
-            toast("名單裡的 App 都沒安裝")
+            Toast.makeText(this, "名單裡的 App 都沒安裝", Toast.LENGTH_SHORT).show()
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle(if (mode == GateActivity.MODE_PERMIT) "要打開哪個 App？" else "用哪個 App 聽小說？")
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("用哪個 App 聽小說？")
             .setItems(pkgs.map { it.second }.toTypedArray()) { _, which ->
                 val (pkg, label) = pkgs[which]
-                startActivity(
-                    Intent(this, GateActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        .putExtra(GateActivity.EXTRA_MODE, mode)
-                        .putExtra(GateActivity.EXTRA_TARGET, label)
-                        .putExtra(GateActivity.EXTRA_KEY, pkg)
-                )
+                openGate(mode, label, pkg)
             }
             .show()
     }
-
-    /** 第一次設定完成＝無障礙服務開著、金鑰設好了。 */
-    private fun setupLocked(): Boolean = store.apiKey.isNotBlank() && a11yOn()
-
-    private fun guarded(action: () -> Unit) {
-        if (setupLocked()) MathLock.challenge(this, store) { action(); refresh() } else action()
-    }
-
-    private fun stepsOk(): Boolean =
-        Build.VERSION.SDK_INT < 29 ||
-            checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        refresh()
-    }
-
-    private fun a11yOn(): Boolean {
-        val enabled = Settings.Secure.getString(
-            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        val cn = ComponentName(this, GatekeeperService::class.java)
-        val names = setOf(cn.flattenToString(), cn.flattenToShortString())
-        return enabled.split(':').any { s -> names.any { it.equals(s, ignoreCase = true) } }
-    }
-
-    private fun adminComponent() = ComponentName(this, AdminReceiver::class.java)
-
-    private fun adminOn(): Boolean =
-        getSystemService(DevicePolicyManager::class.java).isAdminActive(adminComponent())
-
-    private fun requestAdmin() {
-        if (adminOn()) {
-            toast("已經啟用了")
-            return
-        }
-        startActivity(
-            Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent())
-                .putExtra(
-                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                    "啟用後，要先到設定取消裝置管理員，才能解除安裝守門員。"
-                )
-        )
-    }
-
-    private fun section(parent: LinearLayout, title: String) {
-        parent.addView(TextView(this).apply {
-            text = title
-            textSize = 18f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#2B2B2B"))
-            setPadding(0, dp(20), 0, dp(6))
-        })
-    }
-
-    private fun button(parent: LinearLayout, label: String, onClick: () -> Unit) {
-        parent.addView(Button(this).apply {
-            text = label
-            setOnClickListener { onClick() }
-        })
-    }
-
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }

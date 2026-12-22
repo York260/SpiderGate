@@ -85,7 +85,7 @@ object MathLock {
                 hint = "答案"
             }.also { col.addView(it) }
         }
-        AlertDialog.Builder(activity)
+        AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("解題才能改設定")
             .setView(ScrollView(activity).apply { addView(col) })
             .setPositiveButton("送出") { _, _ ->

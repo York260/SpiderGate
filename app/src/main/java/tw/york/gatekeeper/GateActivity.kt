@@ -194,7 +194,7 @@ class GateActivity : Activity() {
         val want = (aiMinutes ?: asked ?: Rules.EXCEPTION_DEFAULT_MINUTES).coerceAtLeast(1)
         val got = store.grantException(want)
         if (got > 0) {
-            lock("例外時間開放 $got 分鐘，從今天的額度扣掉，還剩 ${store.exceptionLeft()} 分鐘。")
+            done("例外時間 $got 分鐘，從今天的額度扣掉，還剩 ${store.exceptionLeft()} 分鐘。", true)
             UsageWidget.render(this)
             main.postDelayed({ finish() }, 3500)
         } else {
@@ -300,7 +300,7 @@ class GateActivity : Activity() {
             mode == MODE_EXCEPTION -> grantExceptionFrom(allow)
             allow != null && mode == MODE_LIMIT -> {
                 if (store.grantLimitUnlock()) {
-                    lock("解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘。時間到會自動鎖回去，用完就放下手機。")
+                    done("解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘。時間到會自動鎖回去，用完就放下手機。", true)
                     UsageWidget.render(this)
                     main.postDelayed({ finish() }, 2500)
                 } else {
@@ -309,7 +309,7 @@ class GateActivity : Activity() {
             }
             allow != null && mode == MODE_COMMUTE -> {
                 if (store.grantCommute(key)) {
-                    lock("放行！專車上聽小說 ${Rules.COMMUTE_MINUTES} 分鐘，時間到會自動暫停播放。到學校就收心囉。")
+                    done("專車聽小說 ${Rules.COMMUTE_MINUTES} 分鐘，時間到會自動暫停播放。到學校就收心囉。", true)
                     main.postDelayed({ finish() }, 3000)
                 } else {
                     lock("今天的專車額度已經用過，程式不放行。")
@@ -317,7 +317,7 @@ class GateActivity : Activity() {
             }
             allow != null && mode == MODE_EXERCISE -> {
                 if (store.grantExercise(key, currentSteps)) {
-                    lock("放行！邊運動邊聽小說 ${Rules.EXERCISE_MINUTES} 分鐘。時間到會自動暫停播放，想連任再來找我報告。")
+                    done("運動聽小說 ${Rules.EXERCISE_MINUTES} 分鐘。時間到會自動暫停播放，想連任再來找我報告。", true)
                     main.postDelayed({ finish() }, 3000)
                 } else {
                     lock("今天的運動獎勵已經用完，程式不放行。")
@@ -326,7 +326,7 @@ class GateActivity : Activity() {
             allow != null -> {
                 val m = allow.coerceIn(1, Rules.MAX_MINUTES)
                 if (store.grant(key, m)) {
-                    lock("放行「$target」$m 分鐘，只開這一個。時間到會自動鎖回去。")
+                    done("放行 $m 分鐘，只開這一個。時間到會自動鎖回去。", true)
                     main.postDelayed({ finish() }, 2500)
                 } else {
                     store.deny()
@@ -335,11 +335,11 @@ class GateActivity : Activity() {
             }
             denied -> {
                 if (mode == MODE_PERMIT || mode == MODE_LIMIT) store.deny() else store.denyReward()
-                lock("這次不放行，冷卻 ${Rules.COOLDOWN_MINUTES} 分鐘。")
+                done("不放行，冷卻 ${Rules.COOLDOWN_MINUTES} 分鐘。", false)
             }
             rounds >= Rules.MAX_ROUNDS -> {
                 if (mode == MODE_PERMIT || mode == MODE_LIMIT) store.deny() else store.denyReward()
-                lock("談了 ${Rules.MAX_ROUNDS} 輪還沒結論，這次先不放行。")
+                done("談了 ${Rules.MAX_ROUNDS} 輪沒結論，這次先不放行。", false)
             }
             else -> setInputEnabled(true)
         }
@@ -518,79 +518,128 @@ $persona
         }, sensor, SensorManager.SENSOR_DELAY_NORMAL)
     }
 
-    // ---------- 畫面 ----------
+    // ---------- 畫面（追蹤器風格）----------
+
+    private lateinit var chipTarget: TextView
+    private lateinit var chipRound: TextView
 
     private fun buildUi() {
+        Hud.window(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(24), dp(16), dp(16))
-            setBackgroundColor(Color.parseColor("#F4F1EA"))
+            setPadding(dp(18), dp(20), dp(18), dp(16))
+            setBackgroundColor(Hud.BG)
+            dividerDrawable = Hud.spacer(this@GateActivity, 12)
+            showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
         }
-        root.addView(TextView(this).apply {
-            text = "守門員"
-            textSize = 22f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#2B2B2B"))
-        })
 
-        scroll = ScrollView(this)
+        val top = Hud.row(this)
+        top.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(Hud.label(this@GateActivity, "CHANNEL // 守門員"))
+            addView(Hud.text(this@GateActivity, "通訊中", 24f, bold = true))
+        }, Hud.weight())
+        top.addView(Hud.pill(this, "LIVE", Hud.BLUE))
+        root.addView(top)
+
+        val chips = Hud.row(this)
+        chipTarget = Hud.chip(this, "", Hud.MUTED).apply { background = Hud.box(this@GateActivity, Hud.BG, Hud.LINE, 8) }
+        chipRound = Hud.chip(this, "", Hud.MUTED).apply { background = Hud.box(this@GateActivity, Hud.BG, Hud.LINE, 8) }
+        chips.addView(chipTarget)
+        chips.addView(chipRound)
+        root.addView(chips)
+
+        scroll = ScrollView(this).apply {
+            background = Hud.box(this@GateActivity)
+            setPadding(dp(14), dp(10), dp(14), dp(14))
+            clipToPadding = false
+        }
         log = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(log)
         root.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        exerciseBtn = Button(this).apply {
-            text = "我在運動，想邊動邊聽小說"
-            visibility = View.GONE
-            setOnClickListener { startExercise() }
-        }
+        exerciseBtn = Hud.secondary(this, "我在運動，想邊動邊聽小說") { startExercise() }.apply { visibility = View.GONE }
         root.addView(exerciseBtn)
-
-        commuteBtn = Button(this).apply {
-            text = "我在搭返校專車，想聽小說 1 小時"
-            visibility = View.GONE
-            setOnClickListener { startCommute() }
-        }
+        commuteBtn = Hud.secondary(this, "我在搭返校專車，想聽小說 1 小時") { startCommute() }.apply { visibility = View.GONE }
         root.addView(commuteBtn)
 
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        input = EditText(this).apply {
-            hint = "回覆守門員"
+        val row = Hud.row(this)
+        input = Hud.input(this, "回覆守門員").apply {
             maxLines = 4
+            contentDescription = "回覆守門員"
         }
         send = Button(this).apply {
             text = "送出"
+            isAllCaps = false
+            textSize = 14f
+            typeface = Hud.BOLD
+            setTextColor(Color.WHITE)
+            background = Hud.box(this@GateActivity, Hud.RED, Hud.RED, 10)
+            stateListAnimator = null
             setOnClickListener { onSend() }
         }
         row.addView(input, LinearLayout.LayoutParams(0, WRAP, 1f))
-        row.addView(send)
+        row.addView(send, LinearLayout.LayoutParams(dp(72), dp(48)))
         root.addView(row)
 
-        root.addView(Button(this).apply {
-            text = "算了，回去讀書"
-            setOnClickListener { finish() }
-        })
+        root.addView(Hud.ghost(this, "算了，回去讀書") { finish() })
         setContentView(root)
     }
 
+    private fun updateChips() {
+        if (!::chipTarget.isInitialized) return
+        chipTarget.text = "目標 $target"
+        chipRound.text = "回合 $rounds / ${Rules.MAX_ROUNDS}"
+    }
+
+    private fun stamp() = SimpleDateFormat("HH:mm", Locale.TAIWAN).format(Date())
+
     private fun bubble(text: String, mine: Boolean): TextView {
-        val tv = TextView(this).apply {
-            this.text = text
-            textSize = 16f
-            setTextColor(Color.parseColor("#2B2B2B"))
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(Color.parseColor(if (mine) "#DCE8D5" else "#FFFFFF"))
-            maxWidth = (resources.displayMetrics.widthPixels * 0.8).toInt()
-        }
-        val lp = LinearLayout.LayoutParams(WRAP, WRAP).apply {
-            topMargin = dp(8)
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = if (mine) Gravity.END else Gravity.START
         }
-        log.addView(tv, lp)
+        wrap.addView(Hud.label(this, if (mine) "YOU · ${stamp()}" else "GATEKEEPER · ${stamp()}", if (mine) Hud.MUTED else Hud.BLUE, 10f))
+        val r = dp(12).toFloat()
+        val small = dp(4).toFloat()
+        val tv = TextView(this).apply {
+            this.text = text
+            textSize = 15f
+            setTextColor(Hud.TEXT)
+            setLineSpacing(0f, 1.3f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            maxWidth = (resources.displayMetrics.widthPixels * 0.72).toInt()
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (mine) Hud.RED_DARK else Hud.PANEL_2)
+                if (mine) setStroke(dp(1), Hud.RED_LINE)
+                cornerRadii = if (mine) floatArrayOf(r, r, small, small, r, r, r, r) else floatArrayOf(small, small, r, r, r, r, r, r)
+            }
+        }
+        wrap.addView(tv, LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dp(4) })
+        log.addView(wrap, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
         scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
         return tv
+    }
+
+    /** 結果通知（放行、不放行），也記到今日紀錄。 */
+    private fun done(msg: String, ok: Boolean) {
+        val color = if (ok) Hud.BLUE else Hud.RED
+        log.addView(TextView(this).apply {
+            text = (if (ok) "✓  " else "✕  ") + msg
+            typeface = Hud.MONO
+            textSize = 12f
+            setTextColor(color)
+            setLineSpacing(0f, 1.3f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = Hud.box(this@GateActivity, android.graphics.Color.TRANSPARENT, color, 10, dashed = true)
+        }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) })
+        scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
+        setInputEnabled(false)
+        val purpose = history.lastOrNull { it.first == "user" }?.second?.take(14)
+        store.addLog(
+            if (mode == MODE_EXCEPTION && purpose != null) "${msg.substringBefore('，')} · $purpose"
+            else "$target · ${msg.substringBefore('。').substringBefore('，')}"
+        )
     }
 
     private fun lock(msg: String) {
@@ -601,9 +650,11 @@ $persona
     private fun setInputEnabled(on: Boolean) {
         input.isEnabled = on
         send.isEnabled = on
+        send.alpha = if (on) 1f else 0.4f
+        updateChips()
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = Hud.dp(this, v)
 
     companion object {
         const val EXTRA_MODE = "mode"
