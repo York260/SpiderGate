@@ -73,15 +73,17 @@ object Defaults {
         "com.zhiliaoapp.musically",      // TikTok
         "com.ss.android.ugc.trill",      // TikTok（亞洲）
         "com.ss.android.ugc.aweme",      // 抖音
-        "com.instagram.android",
         "com.facebook.katana",
         "tv.danmaku.bili",               // Bilibili
-        "com.bilibili.app.in",           // Bilibili 國際版
-        "com.instagram.lite"             // IG Lite
+        "com.bilibili.app.in"            // Bilibili 國際版
     )
+
+    /** 歸「例外時間」管的 App：報告目的就能用，扣例外時間。 */
+    val EXCEPTION_APPS = setOf("com.instagram.android", "com.instagram.lite")
+    val EXCEPTION_SITES = setOf("instagram.com")
     val PERMIT_SITES = setOf(
         "youtube.com", "youtu.be", "tiktok.com", "douyin.com",
-        "instagram.com", "facebook.com", "bilibili.com"
+        "facebook.com", "bilibili.com"
     )
 
     // ---- 絕對禁止：小說、各種劇，怎麼說都不開 ----
@@ -111,8 +113,9 @@ class Store(context: Context) {
         set(v) { p.edit().putString("model", v.trim().ifEmpty { DEFAULT_MODEL }).apply() }
 
     // ---- 名單：只能加，不能刪 ----
-    fun permitApps() = getSet("permitApps", Defaults.PERMIT_APPS)
-    fun permitSites() = getSet("permitSites", Defaults.PERMIT_SITES)
+    // IG 改歸例外時間：不再走許可制（舊版存下來的名單裡有也排除）
+    fun permitApps() = getSet("permitApps", Defaults.PERMIT_APPS) - Defaults.EXCEPTION_APPS
+    fun permitSites() = getSet("permitSites", Defaults.PERMIT_SITES) - Defaults.EXCEPTION_SITES
     fun banApps() = getSet("banApps", Defaults.BAN_APPS)
     fun banSites() = getSet("banSites", Defaults.BAN_SITES)
     fun banKeywords() = getSet("banKeywords", Defaults.BAN_KEYWORDS)
