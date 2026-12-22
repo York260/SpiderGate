@@ -29,6 +29,7 @@ class UsageWidget : AppWidgetProvider() {
             val fullDay = Rules.EXCEPTION_MORNING + Rules.EXCEPTION_NOON + Rules.EXCEPTION_EVENING
             val status = when {
                 store.limitUnlocked() -> "解鎖中，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘"
+                store.exceptionActive() -> "例外時間中，還剩 ${Store.minutesLeft(store.exceptionUntil)} 分鐘"
                 ex >= exMax -> store.nextExceptionHour()?.let { "目前用完，$it 點再開放" } ?: "全部用完：要說服守門員才能用"
                 wl >= wlMax -> "白名單用完，正在扣例外時間"
                 else -> "白名單還剩 ${wlMax - wl} 分・例外還剩 ${exMax - ex} 分"

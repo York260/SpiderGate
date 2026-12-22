@@ -29,6 +29,9 @@ object Rules {
     const val NOON_HOUR = 12
     const val EVENING_HOUR = 18
 
+    // 每次用例外時間都要先跟守門員報告；沒說幾分鐘就給 5 分鐘
+    const val EXCEPTION_DEFAULT_MINUTES = 5
+
     // 設定鎖：數學題答錯後要等多久才能再試
     const val MATH_RETRY_MINUTES = 2
     // 白名單 App 每天 60 分鐘，用完改扣例外時間
@@ -283,6 +286,23 @@ class Store(context: Context) {
     }
 
     fun overLimit() = usedMinutesToday() >= exceptionAllowance()
+
+    // ---- 例外時間：報告後開一段 ----
+    val exceptionUntil: Long get() = p.getLong("exceptionUntil", 0L)
+    fun exceptionActive() = System.currentTimeMillis() < exceptionUntil
+
+    /** 開一段例外時間，先從額度扣掉；回傳實際給了幾分鐘（0＝額度用完）。 */
+    fun grantException(minutes: Int): Int {
+        val m = minutes.coerceAtMost(exceptionLeft())
+        if (m <= 0) return 0
+        val base = usedMsToday()
+        p.edit()
+            .putString("usedDay", today())
+            .putLong("usedMs", base + m * 60_000L)
+            .putLong("exceptionUntil", System.currentTimeMillis() + m * 60_000L)
+            .apply()
+        return m
+    }
 
     // ---- 設定鎖（數學題）----
     val mathRetryAt: Long get() = p.getLong("mathRetryAt", 0L)

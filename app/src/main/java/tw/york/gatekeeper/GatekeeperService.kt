@@ -98,10 +98,11 @@ class GatekeeperService : AccessibilityService() {
         val km = getSystemService(KeyguardManager::class.java)
         if (pm != null && km != null && pm.isInteractive && !km.isKeyguardLocked && delta in 1..20_000) {
             val fg = rootInActiveWindow?.packageName?.toString()
-            if (fg != null && !isEssential(fg) && !store.isAllowed(fg) && !store.limitUnlocked()) {
-                // 白名單先扣自己的 60 分鐘，用完再扣例外時間；其他 App 直接扣例外時間
-                if (isWhitelisted(fg) && !store.whitelistOver()) store.addWhitelistUsage(delta)
-                else store.addUsage(delta)
+            // 白名單計時；例外時間在報告放行時就先扣掉了，這裡不再扣
+            if (fg != null && !isEssential(fg) && !store.isAllowed(fg) && !store.limitUnlocked() &&
+                !store.exceptionActive() && isWhitelisted(fg) && !store.whitelistOver()
+            ) {
+                store.addWhitelistUsage(delta)
             }
         }
         val key = store.whitelistMinutesToday() * 1000 + store.usedMinutesToday()
@@ -167,16 +168,19 @@ class GatekeeperService : AccessibilityService() {
 
     /** 回傳 true 表示已經因為時間用完被踢出去。 */
     private fun enforceDailyLimit(eventPkg: String): Boolean {
-        if (store.limitUnlocked()) return false
+        if (store.limitUnlocked() || store.exceptionActive()) return false
         val fg = rootInActiveWindow?.packageName?.toString() ?: eventPkg
         if (isEssential(fg) || store.isAllowed(fg)) return false
         if (isWhitelisted(fg) && !store.whitelistOver()) return false
-        if (!store.overLimit()) return false   // 還有例外時間
         performGlobalAction(GLOBAL_ACTION_HOME)
         val now = System.currentTimeMillis()
         if (now - lastLimitToast > 30_000) {
             lastLimitToast = now
-            Toast.makeText(this, "白名單和目前開放的例外時間都用完了" + (store.nextExceptionHour()?.let { "，$it 點會再開放" } ?: "") + "，要說服守門員才能用", Toast.LENGTH_SHORT).show()
+            val msg = if (store.exceptionLeft() > 0)
+                "要用請先打開守門員，報告使用目的（例外時間還剩 ${store.exceptionLeft()} 分鐘）"
+            else
+                "例外時間用完了" + (store.nextExceptionHour()?.let { "，$it 點會再開放" } ?: "") + "，要說服守門員才能用"
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
         }
         return true
     }

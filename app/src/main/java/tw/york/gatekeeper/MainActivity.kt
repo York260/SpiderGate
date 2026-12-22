@@ -96,8 +96,18 @@ class MainActivity : Activity() {
         section(col, "全天全面鎖定")
         col.addView(TextView(this).apply {
             text = "例外時間：早上 ${Rules.EXCEPTION_MORNING} 分鐘，${Rules.NOON_HOUR} 點後再加 ${Rules.EXCEPTION_NOON} 分鐘，" +
-                "${Rules.EVENING_HOUR} 點後再加 ${Rules.EXCEPTION_EVENING} 分鐘。沒用完的會留到後面。"
+                "${Rules.EVENING_HOUR} 點後再加 ${Rules.EXCEPTION_EVENING} 分鐘。沒用完的會留到後面。" +
+                "每次要用都先跟守門員報告目的，一定會放行；沒講時間就給 ${Rules.EXCEPTION_DEFAULT_MINUTES} 分鐘。"
         })
+        button(col, "使用例外時間（先報告目的）") {
+            startActivity(
+                Intent(this, GateActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(GateActivity.EXTRA_MODE, GateActivity.MODE_EXCEPTION)
+                    .putExtra(GateActivity.EXTRA_TARGET, "例外時間")
+                    .putExtra(GateActivity.EXTRA_KEY, "exception")
+            )
+        }
         button(col, "例外時間用完：申請解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘") {
             startActivity(
                 Intent(this, GateActivity::class.java)
@@ -167,6 +177,7 @@ class MainActivity : Activity() {
             appendLine("計步器：${if (stepsOk()) "已允許" else "未允許"}")
             appendLine("今天白名單：${store.whitelistMinutesToday()} / ${Rules.WHITELIST_DAILY_MINUTES} 分鐘")
             appendLine("今天例外時間：${store.usedMinutesToday()} / ${store.exceptionAllowance()} 分鐘（目前開放）")
+            if (store.exceptionActive()) appendLine("例外時間使用中，還剩 ${Store.minutesLeft(store.exceptionUntil)} 分鐘")
             store.nextExceptionHour()?.let { appendLine("下一段例外時間：$it 點開放") }
             appendLine("設定鎖：${if (setupLocked()) "已上鎖（要解數學題）" else "未上鎖"}")
             if (store.limitUnlocked()) appendLine("全面鎖定解除中，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘")

@@ -64,6 +64,7 @@ class GateActivity : Activity() {
         MODE_EXERCISE -> startExercise()
         MODE_COMMUTE -> startCommute()
         MODE_LIMIT -> startLimit()
+        MODE_EXCEPTION -> startException()
         else -> start()
     }
 
@@ -73,7 +74,7 @@ class GateActivity : Activity() {
         val newMode = intent.getStringExtra(EXTRA_MODE) ?: MODE_PERMIT
         val newKey = intent.getStringExtra(EXTRA_KEY) ?: return
         if ((mode == MODE_EXERCISE || mode == MODE_COMMUTE) && rounds > 0) return   // 申請談到一半，不打斷
-        if (newMode == MODE_BAN || newMode == MODE_EXERCISE || newMode == MODE_COMMUTE || newMode == MODE_LIMIT || (rounds == 0 && !busy && newKey != key)) {
+        if (newMode == MODE_BAN || newMode == MODE_EXERCISE || newMode == MODE_COMMUTE || newMode == MODE_LIMIT || newMode == MODE_EXCEPTION || (rounds == 0 && !busy && newKey != key)) {
             readIntent(intent)
             readSteps()
             route()
@@ -168,13 +169,46 @@ class GateActivity : Activity() {
         }
     }
 
+    private fun startException() {
+        reset()
+        mode = MODE_EXCEPTION
+        target = "例外時間"
+        key = "exception"
+        when {
+            store.exceptionActive() -> lock("還在例外時間中，還剩 ${Store.minutesLeft(store.exceptionUntil)} 分鐘。")
+            store.exceptionLeft() <= 0 -> lock(
+                "目前開放的例外時間用完了" + (store.nextExceptionHour()?.let { "，$it 點會再開放" } ?: "") +
+                    "。真的需要的話，回上一頁按「申請解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘」說服我。"
+            )
+            else -> beginChat(
+                "要用例外時間？跟我報告一下：要用什麼、做什麼？要用幾分鐘？\n" +
+                    "（沒講時間就給 ${Rules.EXCEPTION_DEFAULT_MINUTES} 分鐘，目前最多 ${store.exceptionLeft()} 分鐘）"
+            )
+        }
+    }
+
+    /** 例外時間一定放行：AI 有回時間就照 AI，否則照使用者講的，再不然 5 分鐘。 */
+    private fun grantExceptionFrom(aiMinutes: Int?) {
+        val lastUser = history.lastOrNull { it.first == "user" }?.second ?: ""
+        val asked = MINUTES.find(lastUser)?.groupValues?.get(1)?.toIntOrNull()
+        val want = (aiMinutes ?: asked ?: Rules.EXCEPTION_DEFAULT_MINUTES).coerceAtLeast(1)
+        val got = store.grantException(want)
+        if (got > 0) {
+            lock("例外時間開放 $got 分鐘，從今天的額度扣掉，還剩 ${store.exceptionLeft()} 分鐘。")
+            UsageWidget.render(this)
+            main.postDelayed({ finish() }, 3500)
+        } else {
+            lock("目前開放的例外時間用完了。")
+        }
+    }
+
     private fun startLimit() {
         reset()
         mode = MODE_LIMIT
         target = "全面鎖定"
         key = "limit"
         when {
-            !store.overLimit() -> lock("目前開放的例外時間還剩 ${store.exceptionLeft()} 分鐘，先用完再來申請。")
+            !store.overLimit() -> lock("目前開放的例外時間還剩 ${store.exceptionLeft()} 分鐘，先去用例外時間（報告目的就會放行），用完再來申請。")
             store.limitUnlocked() -> lock("已經在解鎖中了，還剩 ${Store.minutesLeft(store.limitUnlockUntil)} 分鐘。")
             store.inCooldown() -> lock("冷卻中，還要 ${Store.minutesLeft(store.cooldownUntil)} 分鐘才能再申請。")
             store.apiKey.isBlank() -> lock("還沒設定 API 金鑰，我沒辦法跟你談，所以一律不放行。")
@@ -207,6 +241,7 @@ class GateActivity : Activity() {
             MODE_EXERCISE -> exercisePrompt()
             MODE_COMMUTE -> commutePrompt()
             MODE_LIMIT -> limitPrompt()
+            MODE_EXCEPTION -> exceptionPrompt()
             else -> permitPrompt()
         }
         val msgs = history.toList()
@@ -227,6 +262,12 @@ class GateActivity : Activity() {
         if (isFinishing || isDestroyed) return
 
         val reply = result.getOrElse { e ->
+            if (mode == MODE_EXCEPTION) {
+                // 例外時間本來就一定放行，連不上也照放
+                thinking.text = "（守門員連不上，先照你說的放行。）"
+                grantExceptionFrom(null)
+                return
+            }
             thinking.text = "連線失敗：${e.message}\n連不上就不放行。可以再送一次試試。"
             history.removeAt(history.size - 1)
             rounds--
@@ -256,6 +297,7 @@ class GateActivity : Activity() {
         if (mode == MODE_COMMUTE && allow != null && rounds < MIN_COMMUTE_ROUNDS) allow = null
 
         when {
+            mode == MODE_EXCEPTION -> grantExceptionFrom(allow)
             allow != null && mode == MODE_LIMIT -> {
                 if (store.grantLimitUnlock()) {
                     lock("解鎖 ${Rules.LIMIT_UNLOCK_MINUTES} 分鐘。時間到會自動鎖回去，用完就放下手機。")
@@ -390,6 +432,25 @@ $stepInfo
 回覆規則：繁體中文、口語、每次最多 3 句；真的在運動就大方稱讚他。確認夠了才在最後加【放行:${Rules.EXERCISE_MINUTES}】；不相信就加【拒絕】；還在確認就不加標記。第 ${Rules.MAX_ROUNDS} 輪一定要做決定。
         """.trimIndent()
     }
+
+    private fun exceptionPrompt(): String = """
+$persona
+
+情境：他的手機全天全面鎖定。每天有例外時間（早上 ${Rules.EXCEPTION_MORNING} 分鐘，${Rules.NOON_HOUR} 點後加 ${Rules.EXCEPTION_NOON}，${Rules.EVENING_HOUR} 點後加 ${Rules.EXCEPTION_EVENING}），但每次要用都得先跟你報告使用目的。這是他自己訂的規則。
+現在時間：${now()}
+目前還剩：${store.exceptionLeft()} 分鐘例外時間
+
+你的任務：
+1. 一定放行，這一輪就放行，不追問、不刁難、不拒絕。
+2. 給一兩句真誠的關心或輔導，看他的目的調整：
+   - 做正事（查資料、繳費、聯絡）：簡單鼓勵，提醒用完就回來讀書。
+   - 想放鬆、無聊、讀累了：先同理，提醒時間一到就收手，可以順便建議起來動一動。
+   - 看起來在逃避讀書（例如一直來、說讀不下去）：溫柔點破，問他卡在哪裡，給一個很小的下一步（例如「回來先讀一頁就好」）。
+   - 說是抒發性慾：簡短放行，不評論、不說教、不開玩笑。
+3. 時間照他說的給；他沒講時間就給 ${Rules.EXCEPTION_DEFAULT_MINUTES} 分鐘；最多 ${store.exceptionLeft()} 分鐘。
+
+回覆規則：繁體中文、口語、最多 3 句，最後一定要加【放行:分鐘數】。
+    """.trimIndent()
 
     private fun limitPrompt(): String = """
 $persona
@@ -553,6 +614,8 @@ $persona
         const val MODE_EXERCISE = "exercise"
         const val MODE_COMMUTE = "commute"
         const val MODE_LIMIT = "limit"
+        const val MODE_EXCEPTION = "exception"
+        private val MINUTES = Regex("(\\d+)\\s*(分|min)")
         private const val MIN_COMMUTE_ROUNDS = 2
         private const val MIN_EXERCISE_ROUNDS = 3
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
