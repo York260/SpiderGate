@@ -125,6 +125,12 @@ class MainActivity : Activity() {
         button(col, "我在運動，想邊動邊聽小說") { pickTarget(GateActivity.MODE_EXERCISE) }
         button(col, "我在搭返校專車，想聽小說 1 小時") { pickTarget(GateActivity.MODE_COMMUTE) }
 
+        section(col, "白名單")
+        col.addView(TextView(this).apply {
+            text = "白名單 App 每天可用 ${Rules.WHITELIST_DAILY_MINUTES} 分鐘，不用報告。加入要先解數學題；黑名單上的 App 不能加。"
+        })
+        button(col, "加入白名單 App") { pickWhitelist() }
+
         section(col, "名單（只能加，不能刪）")
         lists = TextView(this).apply { textSize = 14f }
         col.addView(lists)
@@ -198,6 +204,10 @@ class MainActivity : Activity() {
             appendLine("網站：")
             store.permitSites().sorted().forEach { appendLine("・$it") }
             appendLine()
+            appendLine("【自己加的白名單】")
+            val extra = store.extraWhitelist().sorted()
+            if (extra.isEmpty()) appendLine("（還沒有）") else extra.forEach { appendLine("・${labelOf(it)}") }
+            appendLine()
             appendLine("【絕對禁止】")
             appendLine("App：")
             store.banApps().sorted().forEach { appendLine("・$it") }
@@ -209,6 +219,44 @@ class MainActivity : Activity() {
     }
 
     /** 選要用哪個 App 聽小說，再直接進守門員申請。 */
+    private fun labelOf(pkg: String): String =
+        packageManager.getInstalledApplications(0).firstOrNull { it.packageName.lowercase() == pkg }
+            ?.let { packageManager.getApplicationLabel(it).toString() } ?: pkg
+
+    /** 選一個手機上的 App 加進白名單（已在白名單、黑名單上的不列出）。 */
+    private fun pickWhitelist() {
+        val blocked = store.banApps() + store.permitApps()
+        val extra = store.extraWhitelist()
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = packageManager.queryIntentActivities(launcher, 0)
+            .map { it.activityInfo.applicationInfo }
+            .distinctBy { it.packageName }
+            .filter { a ->
+                val pkg = a.packageName
+                val low = pkg.lowercase()
+                val label = packageManager.getApplicationLabel(a).toString()
+                pkg != packageName && low !in blocked && low !in extra && pkg !in Defaults.ALWAYS_ALLOWED &&
+                    Defaults.ALWAYS_ALLOWED_LABELS.none { label.lowercase().contains(it) }
+            }
+            .map { it.packageName to packageManager.getApplicationLabel(it).toString() }
+            .sortedBy { it.second }
+        if (apps.isEmpty()) {
+            toast("沒有可以加的 App")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("要加進白名單的 App")
+            .setItems(apps.map { it.second }.toTypedArray()) { _, which ->
+                val (pkg, label) = apps[which]
+                MathLock.challenge(this, store) {
+                    store.addWhitelistApp(pkg)
+                    toast("已把「$label」加進白名單")
+                    refresh()
+                }
+            }
+            .show()
+    }
+
     private fun pickTarget(mode: String) {
         val source = if (mode == GateActivity.MODE_PERMIT) store.permitApps() else store.banApps() + store.permitApps()
         val pkgs = packageManager.getInstalledApplications(0)

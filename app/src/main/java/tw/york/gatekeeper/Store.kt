@@ -123,6 +123,10 @@ class Store(context: Context) {
     fun addBanSite(v: String) = addTo("banSites", Defaults.BAN_SITES, v)
     fun addBanKeyword(v: String) = addTo("banKeywords", Defaults.BAN_KEYWORDS, v)
 
+    /** 自己加的白名單 App（套件名稱，小寫）。 */
+    fun extraWhitelist() = getSet("extraWhitelist", emptySet())
+    fun addWhitelistApp(pkg: String) = addTo("extraWhitelist", emptySet(), pkg)
+
     private fun getSet(key: String, def: Set<String>): Set<String> =
         HashSet(def).apply { addAll(p.getStringSet(key, emptySet()) ?: emptySet()) }
 

@@ -130,7 +130,9 @@ class GatekeeperService : AccessibilityService() {
 
     /** 白名單：每天 60 分鐘不扣例外時間。 */
     private fun isWhitelisted(pkg: String): Boolean {
-        if (pkg in Defaults.ALWAYS_ALLOWED) return pkg.lowercase() !in blockedApps()
+        if (pkg in Defaults.ALWAYS_ALLOWED || pkg.lowercase() in store.extraWhitelist()) {
+            return pkg.lowercase() !in blockedApps()
+        }
         refreshLists()
         return pkg in whitelist
     }
